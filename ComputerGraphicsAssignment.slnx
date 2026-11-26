@@ -3,5 +3,5 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
-  <Project Path="ComputerGraphicsAssignment/ComputerGraphicsAssignment.vcxproj" />
+  <Project Path="ComputerGraphicsAssignment/ComputerGraphicsAssignment.vcxproj" Id="3e7e21aa-7f4c-4ace-affe-068e51b905c1" />
 </Solution>

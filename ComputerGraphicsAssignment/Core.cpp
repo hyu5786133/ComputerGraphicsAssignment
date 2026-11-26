@@ -40,7 +40,10 @@ void Core::init(HWND hwnd, int _width, int _height)
 	// 7. depth buffer and its view (slides 134 - 138)
 	createDepthBuffer();
 
-	// 8. viewport and scissor rectangle (slide 144)
+	// 8. root signature (slides 68 - 70); the PSO needs it
+	createRootSignature();
+
+	// 9. viewport and scissor rectangle (slide 144)
 	viewport.TopLeftX = 0.0f;
 	viewport.TopLeftY = 0.0f;
 	viewport.Width = (float)width;
@@ -52,7 +55,7 @@ void Core::init(HWND hwnd, int _width, int _height)
 	scissorRect.right = width;
 	scissorRect.bottom = height;
 
-	// 9. Create the fences for the graphics queue (slide 132)
+	// 10. Create the fences for the graphics queue (slide 132)
 	graphicsQueueFence[0].create(device);
 	graphicsQueueFence[1].create(device);
 }
@@ -256,6 +259,93 @@ void Core::createDepthBuffer()
 	device->CreateDepthStencilView(dsv, &depthStencilDesc, dsvHandle);
 }
 
+void Core::createRootSignature()
+{
+	// A first root signature that just allows drawing (slides 69 - 70).
+	// Root parameters (constant buffers, textures) are added in the next step.
+	D3D12_ROOT_SIGNATURE_DESC desc = {};
+	desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+
+	ID3DBlob* serialized = nullptr;
+	ID3DBlob* error = nullptr;
+	HRESULT hr = D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &serialized, &error);
+	if (FAILED(hr))
+	{
+		if (error != nullptr)
+			OutputDebugStringA(static_cast<const char*>(error->GetBufferPointer()));
+		check(hr, "D3D12SerializeRootSignature");
+	}
+
+	check(device->CreateRootSignature(0, serialized->GetBufferPointer(), serialized->GetBufferSize(),
+		IID_PPV_ARGS(&rootSignature)), "CreateRootSignature");
+
+	serialized->Release();
+	if (error != nullptr)
+		error->Release();
+}
+
+void Core::uploadResource(ID3D12Resource* dstResource, const void* data, unsigned int size,
+	D3D12_RESOURCE_STATES targetState, D3D12_PLACED_SUBRESOURCE_FOOTPRINT* texFootprint)
+{
+	// 1. allocate the staging buffer in the upload heap: CPU visible, so it
+	//    can be written directly (slides 9 - 10)
+	D3D12_HEAP_PROPERTIES heapProps = {};
+	heapProps.Type = D3D12_HEAP_TYPE_UPLOAD;
+	heapProps.CreationNodeMask = 1;
+	heapProps.VisibleNodeMask = 1;
+
+	D3D12_RESOURCE_DESC bufferDesc = {};
+	bufferDesc.Width = size;
+	bufferDesc.Height = 1;
+	bufferDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+	bufferDesc.DepthOrArraySize = 1;
+	bufferDesc.MipLevels = 1;
+	bufferDesc.SampleDesc.Count = 1;
+	bufferDesc.SampleDesc.Quality = 0;
+	bufferDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+	bufferDesc.Flags = D3D12_RESOURCE_FLAG_NONE;
+
+	ID3D12Resource* uploadBuffer = nullptr;
+	check(device->CreateCommittedResource(&heapProps, D3D12_HEAP_FLAG_NONE, &bufferDesc,
+		D3D12_RESOURCE_STATE_GENERIC_READ, NULL, IID_PPV_ARGS(&uploadBuffer)),
+		"CreateCommittedResource (upload heap)");
+
+	// 2. map it, copy the data, unmap (slide 10)
+	void* mappedData = nullptr;
+	check(uploadBuffer->Map(0, NULL, &mappedData), "Map upload buffer");
+	memcpy(mappedData, data, size);
+	uploadBuffer->Unmap(0, NULL);
+
+	// 3. record the copy on the command list (slides 11 - 12)
+	resetCommandList();
+
+	if (texFootprint != NULL)
+	{
+		D3D12_TEXTURE_COPY_LOCATION src = {};
+		src.pResource = uploadBuffer;
+		src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+		src.PlacedFootprint = *texFootprint;
+
+		D3D12_TEXTURE_COPY_LOCATION dst = {};
+		dst.pResource = dstResource;
+		dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+		dst.SubresourceIndex = 0;
+
+		getCommandList()->CopyTextureRegion(&dst, 0, 0, 0, &src, NULL);
+	}
+	else
+	{
+		getCommandList()->CopyBufferRegion(dstResource, 0, uploadBuffer, 0, size);
+	}
+
+	// 4. move the resource to the state it will be used in, run the copy, wait
+	//    for it to finish and free the staging buffer (slide 13)
+	Barrier::add(dstResource, D3D12_RESOURCE_STATE_COPY_DEST, targetState, getCommandList());
+	runCommandList();
+	flushGraphicsQueue();
+	uploadBuffer->Release();
+}
+
 void Core::resetCommandList()
 {
 	unsigned int frameIndex = swapchain -> GetCurrentBackBufferIndex();
@@ -307,10 +397,6 @@ void Core::beginFrame()
 	D3D12_CPU_DESCRIPTOR_HANDLE renderTargetViewHandle = getBackbufferHandle(frameIndex);
 	commandList->OMSetRenderTargets(1, &renderTargetViewHandle, FALSE, &dsvHandle);
 
-	// Set up the viewport and the scissor rectangle (slide 144)
-	commandList->RSSetViewports(1, &viewport);
-	commandList->RSSetScissorRects(1, &scissorRect);
-
 	// Clear the backbuffer and the depth buffer (slide 149)
 	float color[4];
 	color[0] = 0.0f;
@@ -319,6 +405,14 @@ void Core::beginFrame()
 	color[3] = 1.0f;
 	commandList->ClearRenderTargetView(renderTargetViewHandle, color, 0, NULL);
 	commandList->ClearDepthStencilView(dsvHandle, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, NULL);
+}
+
+void Core::beginRenderPass()
+{
+	// Functionality to set common draw functionality (slide 71)
+	getCommandList()->RSSetViewports(1, &viewport);
+	getCommandList()->RSSetScissorRects(1, &scissorRect);
+	getCommandList()->SetGraphicsRootSignature(rootSignature);
 }
 
 void Core::finishFrame()
@@ -376,6 +470,7 @@ Core::~Core()
 
 	if (dsv) dsv->Release();
 	if (dsvHeap) dsvHeap->Release();
+	if (rootSignature) rootSignature->Release();
 	if (backbufferHeap) backbufferHeap->Release();
 	if (swapchain) swapchain->Release();
 	if (computeQueue) computeQueue->Release();

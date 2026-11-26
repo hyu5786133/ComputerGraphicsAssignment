@@ -104,6 +104,9 @@ public:
 	ID3D12Resource* dsv = nullptr;
 	D3D12_CPU_DESCRIPTOR_HANDLE dsvHandle = {};
 
+	// only one root signature is used in this project (slide 68)
+	ID3D12RootSignature* rootSignature = nullptr;
+
 	// create fences for the graphics queue (slide 132)
 	GPUFence graphicsQueueFence[2];
 
@@ -127,6 +130,13 @@ public:
 	void finishFrame();
 	void flushGraphicsQueue();
 
+	// Functionality to set common draw functionality (slide 71)
+	void beginRenderPass();
+
+	// Copy CPU data into a GPU resource through a staging buffer (slides 8 - 13)
+	void uploadResource(ID3D12Resource* dstResource, const void* data, unsigned int size,
+		D3D12_RESOURCE_STATES targetState, D3D12_PLACED_SUBRESOURCE_FOOTPRINT* texFootprint = NULL);
+
 private:
 	void createFactory();
 	void findAdapter();
@@ -136,5 +146,6 @@ private:
 	void createCommandLists();
 	void createBackbufferViews();
 	void createDepthBuffer();
+	void createRootSignature();
 
 };
