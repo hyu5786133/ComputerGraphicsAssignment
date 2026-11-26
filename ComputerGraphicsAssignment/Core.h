@@ -124,6 +124,10 @@ public:
 	ID3D12GraphicsCommandList4* getCommandList();
 	void runCommandList();
 
+	// Which backbuffer is being rendered this frame. Needed to index the
+	// per-frame constant buffer (slide 104).
+	unsigned int frameIndex() const { return swapchain->GetCurrentBackBufferIndex(); }
+
 	D3D12_CPU_DESCRIPTOR_HANDLE getBackbufferHandle(unsigned int frameIndex);
 
 	void beginFrame();

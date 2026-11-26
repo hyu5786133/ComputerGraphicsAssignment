@@ -7,10 +7,20 @@
 #include "Shader.h"
 #include "PSO.h"
 #include "Triangle.h"
+#include "ConstantBuffer.h"
+#include "Timer.h"
 
 extern "C" {
 	_declspec (dllexport) DWORD NvOptimusEnablement = 0x00000001;
 }
+
+// What the CPU sends to the shader every frame (slide 100). It has to match
+// the cbuffer in PixelShader.txt, and alignas(16) matches HLSL constant buffer
+// packing rules.
+struct alignas(16) ConstantBufferData
+{
+	float time;
+};
 
 int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 	PSTR lpCmdLine, int nCmdShow)
@@ -34,10 +44,18 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 	ScreenSpaceTriangle triangle;
 	triangle.init(&core, &triangle.vertices[0], sizeof(PRIM_VERTEX), 3);
 
-	// Pipeline state object (slides 72 - 90): shaders + vertex layout + root
-	// signature + the fixed function state
+	// Pipeline state object (slides 72 - 90)
 	PSOManager psos;
 	psos.createPSO(&core, "Triangle", vertexShader.blob, pixelShader.blob, triangle.inputLayoutDesc);
+
+	// Constant buffer with one slot per frame in flight (slides 96 - 99)
+	ConstantBuffer constantBuffer;
+	constantBuffer.init(&core, sizeof(ConstantBufferData), Core::BUFFER_COUNT);
+
+	ConstantBufferData constantBufferData = {};
+	constantBufferData.time = 0.0f;
+
+	Timer timer;
 
 	while (true)
 	{
@@ -48,8 +66,15 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 			break;
 		}
 
-		// Draw: clear, draw primitive, present (slide 91)
+		// Advance the pulse (slide 100). beginFrame() has already waited for
+		// this frame's backbuffer, so its constant buffer slot is free to write.
+		constantBufferData.time += timer.dt();
+
+		// Draw (slide 106)
 		core.beginRenderPass();
+		constantBuffer.update(&constantBufferData, sizeof(ConstantBufferData), core.frameIndex());
+		core.getCommandList()->SetGraphicsRootConstantBufferView(1,
+			constantBuffer.getGPUAddress(core.frameIndex()));
 		psos.bind(&core, "Triangle");
 		triangle.draw(&core);
 

@@ -261,9 +261,30 @@ void Core::createDepthBuffer()
 
 void Core::createRootSignature()
 {
-	// A first root signature that just allows drawing (slides 69 - 70).
-	// Root parameters (constant buffers, textures) are added in the next step.
+	// Root signature with one constant buffer per shader stage (slide 102).
+	// Both sit at register b0; the visibility bits say which stage sees which:
+	//   index 0 -> vertex shader  b0
+	//   index 1 -> pixel shader   b0   <- the pulsing triangle binds this one
+	std::vector<D3D12_ROOT_PARAMETER> parameters;
+
+	D3D12_ROOT_PARAMETER rootParameterCBVS;
+	rootParameterCBVS.ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+	rootParameterCBVS.Descriptor.ShaderRegister = 0;	// register(b0)
+	rootParameterCBVS.Descriptor.RegisterSpace = 0;
+	rootParameterCBVS.ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
+	parameters.push_back(rootParameterCBVS);
+
+	D3D12_ROOT_PARAMETER rootParameterCBPS;
+	rootParameterCBPS.ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+	rootParameterCBPS.Descriptor.ShaderRegister = 0;	// register(b0)
+	rootParameterCBPS.Descriptor.RegisterSpace = 0;
+	rootParameterCBPS.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+	parameters.push_back(rootParameterCBPS);
+
+	// Update Root Signature Description (slide 103)
 	D3D12_ROOT_SIGNATURE_DESC desc = {};
+	desc.NumParameters = (UINT)parameters.size();
+	desc.pParameters = &parameters[0];
 	desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
 
 	ID3DBlob* serialized = nullptr;
@@ -480,4 +501,5 @@ Core::~Core()
 	if (adapter) adapter->Release();
 	if (factory) factory->Release();
 }
+
 

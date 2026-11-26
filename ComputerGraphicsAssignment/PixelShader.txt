@@ -1,5 +1,11 @@
-// First pixel shader outputs interpolated colour
+// First pixel shader: outputs the interpolated colour, scaled by a pulse
+// driven by the constant buffer (slide 100).
 // Input must match output from vertex shader (slide 63)
+
+cbuffer bufferName : register(b0)
+{
+	float time;
+};
 
 struct PS_INPUT
 {
@@ -9,5 +15,5 @@ struct PS_INPUT
 
 float4 PS( PS_INPUT input ) : SV_Target0
 {
-	return float4( input.Colour , 1.0);
+	return float4( input.Colour * abs(sin(time)) , 1.0);
 }
