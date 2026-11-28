@@ -14,12 +14,20 @@ extern "C" {
 	_declspec (dllexport) DWORD NvOptimusEnablement = 0x00000001;
 }
 
-// What the CPU sends to the shader every frame (slide 100). It has to match
-// the cbuffer in PixelShader.txt, and alignas(16) matches HLSL constant buffer
-// packing rules.
+// What the CPU sends to the shader every frame (slides 100 and 108). It has to
+// match the cbuffer in PixelShader.txt:
+//
+//   float  time;        // 4 bytes
+//   float  padding[3];  // pads time out to 16 bytes, where lights[] starts
+//   float2 lights[4];   // each element of an array in a cbuffer starts on a
+//                       // 16 byte boundary, so a Vec4 per light matches
+//
+// alignas(16) matches the HLSL constant buffer packing rules.
 struct alignas(16) ConstantBufferData
 {
 	float time;
+	float padding[3];
+	Vec4 lights[4];
 };
 
 int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
@@ -55,6 +63,9 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 	ConstantBufferData constantBufferData = {};
 	constantBufferData.time = 0.0f;
 
+	const float width = static_cast<float>(win.width);
+	const float height = static_cast<float>(win.height);
+
 	Timer timer;
 
 	while (true)
@@ -66,9 +77,20 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 			break;
 		}
 
-		// Advance the pulse (slide 100). beginFrame() has already waited for
-		// this frame's backbuffer, so its constant buffer slot is free to write.
+		// beginFrame() has already waited for this frame's backbuffer, so its
+		// constant buffer slot is free to write.
 		constantBufferData.time += timer.dt();
+
+		// Four lights spinning over the triangle (slide 108). They are in
+		// screen space: a circle around the centre of the window.
+		for (int i = 0; i < 4; i++)
+		{
+			const float angle = constantBufferData.time + (i * PI / 2.0f);
+			constantBufferData.lights[i] = Vec4(
+				width * 0.5f + (cosf(angle) * (width * 0.3f)),
+				height * 0.5f + (sinf(angle) * (height * 0.3f)),
+				0.0f, 0.0f);
+		}
 
 		// Draw (slide 106)
 		core.beginRenderPass();
