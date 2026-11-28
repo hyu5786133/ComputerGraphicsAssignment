@@ -1,4 +1,4 @@
-﻿#include "Core.h"
+#include "Core.h"
 
 void Core::init(HWND hwnd, int _width, int _height)
 {

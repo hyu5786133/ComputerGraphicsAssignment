@@ -3,38 +3,82 @@
 #include <Windows.h>
 #include <d3d12.h>
 #include <cstring>
+#include <map>
+#include <string>
 
 #include "Core.h"
 
 // ---------------------------------------------------------------------------
-// ConstantBuffer (slides 96 - 100)
+// ConstantBuffer (slides 96 - 99 and 111 - 124)
 //
-// Constant buffers are the small blocks of data that are sent to the shaders
-// (matrices, time, light directions ...). In DX12 a buffer cannot live in CPU
-// accessible memory that is written every frame, so the resource is created in
-// the UPLOAD heap and mapped once; the CPU then writes straight into the
-// mapped pointer.
+// One block of 256 byte aligned GPU memory per draw call, all inside a single
+// upload heap resource, used as a ring buffer: write the current slot, bind it,
+// then move to the next slot.
 //
-// Three rules make it work (slides 49 - 51):
-//   * each constant buffer must be 256 byte aligned,
-//   * the CPU writes to a copy per frame (a "ring buffer"), so frame N+1 does
-//     not overwrite data the GPU is still reading for frame N,
-//   * the data has to stay valid until the draw call has been executed.
-//
-// Not used yet - it comes in with the "pulsing triangle" step.
+// The layout is not hard coded: the name and the offset/size of every variable
+// come out of the shader's reflection data (see Shader::reflect), so the CPU
+// code only has to know the *names* of the variables.
 // ---------------------------------------------------------------------------
+struct ConstantBufferVariable
+{
+	unsigned int offset;
+	unsigned int size;
+};
+
 class ConstantBuffer
 {
 public:
 	ID3D12Resource* constantBuffer = nullptr;
 	unsigned char* buffer = nullptr;
 	unsigned int cbSizeInBytes = 0;
+	unsigned int maxDrawCalls = 0;
+	unsigned int offsetIndex = 0;
 
-	void init(Core* core, unsigned int sizeInBytes, int frames)
+	std::string name;		// constant buffer name, straight from the shader
+	std::map<std::string, ConstantBufferVariable> constantBufferData;
+
+	ConstantBuffer() = default;
+	ConstantBuffer(const ConstantBuffer&) = delete;
+	ConstantBuffer& operator=(const ConstantBuffer&) = delete;
+
+	ConstantBuffer(ConstantBuffer&& other) noexcept
 	{
-		// 256 byte alignment, and multiply by the number of frames in flight
-		// (slide 98)
+		*this = std::move(other);
+	}
+
+	ConstantBuffer& operator=(ConstantBuffer&& other) noexcept
+	{
+		if (this != &other)
+		{
+			release();
+
+			constantBuffer = other.constantBuffer;
+			buffer = other.buffer;
+			cbSizeInBytes = other.cbSizeInBytes;
+			maxDrawCalls = other.maxDrawCalls;
+			offsetIndex = other.offsetIndex;
+			name = std::move(other.name);
+			constantBufferData = std::move(other.constantBufferData);
+
+			other.constantBuffer = nullptr;
+			other.buffer = nullptr;
+		}
+		return *this;
+	}
+
+	~ConstantBuffer()
+	{
+		release();
+	}
+
+	// slide 120: one 256 byte aligned block per draw call, all in one resource
+	void init(Core* core, unsigned int sizeInBytes, unsigned int _maxDrawCalls = 1024)
+	{
 		cbSizeInBytes = (sizeInBytes + 255) & ~255u;
+		maxDrawCalls = _maxDrawCalls;
+		offsetIndex = 0;
+
+		const unsigned int totalSize = cbSizeInBytes * maxDrawCalls;
 
 		D3D12_HEAP_PROPERTIES heapprops = {};
 		heapprops.Type = D3D12_HEAP_TYPE_UPLOAD;
@@ -42,7 +86,7 @@ public:
 		heapprops.VisibleNodeMask = 1;
 
 		D3D12_RESOURCE_DESC cbDesc = {};
-		cbDesc.Width = cbSizeInBytes * frames;
+		cbDesc.Width = totalSize;
 		cbDesc.Height = 1;
 		cbDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
 		cbDesc.DepthOrArraySize = 1;
@@ -56,30 +100,52 @@ public:
 			D3D12_RESOURCE_STATE_GENERIC_READ, NULL, IID_PPV_ARGS(&constantBuffer)),
 			"CreateCommittedResource (constant buffer)");
 
-		// Map once and keep the pointer: the upload heap is CPU visible, so
-		// every update is just a memcpy
 		check(constantBuffer->Map(0, NULL, (void**)&buffer), "Map constant buffer");
 	}
 
-	void update(void* data, unsigned int sizeInBytes, int frame)
+	// slide 121: write one variable into the current block
+	void update(std::string variableName, void* data)
 	{
-		if (buffer == nullptr || sizeInBytes > cbSizeInBytes)
-			return;
+		auto variable = constantBufferData.find(variableName);
 
-		memcpy(buffer + (frame * cbSizeInBytes), data, sizeInBytes);
+		if (variable == constantBufferData.end() || buffer == nullptr)
+			return;		// not in this constant buffer: nothing to do
+
+		const unsigned int blockOffset = offsetIndex * cbSizeInBytes;
+		memcpy(&buffer[blockOffset + variable->second.offset], data, variable->second.size);
 	}
 
-	D3D12_GPU_VIRTUAL_ADDRESS getGPUAddress(int frame)
+	// slide 121: address of the block that is in use
+	D3D12_GPU_VIRTUAL_ADDRESS getGPUAddress() const
 	{
-		return constantBuffer->GetGPUVirtualAddress() + (frame * cbSizeInBytes);
+		return constantBuffer->GetGPUVirtualAddress() + (offsetIndex * cbSizeInBytes);
 	}
 
-	~ConstantBuffer()
+	// slide 122: very simple ring buffer
+	void next()
+	{
+		offsetIndex++;
+		if (offsetIndex >= maxDrawCalls)
+		{
+			offsetIndex = 0;
+		}
+	}
+
+	// Does this constant buffer have a variable with this name?
+	bool hasVariable(const std::string& variableName) const
+	{
+		return constantBufferData.find(variableName) != constantBufferData.end();
+	}
+
+private:
+	void release()
 	{
 		if (constantBuffer != nullptr)
 		{
 			constantBuffer->Unmap(0, NULL);
 			constantBuffer->Release();
+			constantBuffer = nullptr;
+			buffer = nullptr;
 		}
 	}
 };

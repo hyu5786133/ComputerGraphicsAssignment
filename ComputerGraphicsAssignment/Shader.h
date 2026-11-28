@@ -6,20 +6,30 @@
 #include <string>
 #include <fstream>
 #include <sstream>
+#include <vector>
+
+#include "ConstantBuffer.h"
+#include "Core.h"
 
 // ---------------------------------------------------------------------------
-// Shader (slides 59 - 67)
+// Shader (slides 59 - 67, 111 - 124)
 //
 // Reads HLSL from a .txt file (the shaders are kept as plain text on purpose,
 // so they can be edited without recompiling the C++), compiles it with
 // D3DCompile and keeps the resulting bytecode in an ID3DBlob.
 //
-// The blob is what the PSO needs: PipelineState.VS / .PS are bytecode blobs.
+// reflect() then asks D3D for the description of the shader's constant
+// buffers, which is how the ConstantBuffers are built without any hard coded
+// CPU side struct, and apply() binds them to the right root signature slot.
 // ---------------------------------------------------------------------------
 class Shader
 {
 public:
 	ID3DBlob* blob = nullptr;
+
+	// Constant buffers of this shader, one entry per cbuffer in the HLSL
+	std::vector<ConstantBuffer> vsConstantBuffers;
+	std::vector<ConstantBuffer> psConstantBuffers;
 
 	// slide 65: read the file into a string
 	static std::string readFile(const std::string& filename)
@@ -67,6 +77,124 @@ public:
 		return true;
 	}
 
+	// slides 115 - 117: inspect the compiled shader and build a ConstantBuffer
+	// for every cbuffer it declares. maxDrawCalls is how deep each ring buffer
+	// is (meshes per frame x frames in flight).
+	bool reflect(Core* core, unsigned int maxDrawCalls, bool pixelShader, bool requireConstantBuffers = false)
+	{
+		if (blob == nullptr)
+			return false;
+
+		ID3D12ShaderReflection* reflection = nullptr;
+		HRESULT hr = D3DReflect(blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&reflection));
+		if (FAILED(hr))
+		{
+			report("D3DReflect failed");
+			return false;
+		}
+
+		D3D12_SHADER_DESC desc;
+		reflection->GetDesc(&desc);
+
+		for (UINT i = 0; i < desc.ConstantBuffers; i++)
+		{
+			ID3D12ShaderReflectionConstantBuffer* constantBuffer = reflection->GetConstantBufferByIndex(i);
+
+			D3D12_SHADER_BUFFER_DESC cbDesc;
+			constantBuffer->GetDesc(&cbDesc);
+
+			ConstantBuffer buffer;
+			buffer.name = cbDesc.Name;
+
+			// slides 116 - 117: one entry per variable, with the offset and
+			// size that the shader compiler chose
+			for (UINT v = 0; v < cbDesc.Variables; v++)
+			{
+				ID3D12ShaderReflectionVariable* variable = constantBuffer->GetVariableByIndex(v);
+
+				D3D12_SHADER_VARIABLE_DESC variableDesc;
+				variable->GetDesc(&variableDesc);
+
+				ConstantBufferVariable entry;
+				entry.offset = variableDesc.StartOffset;
+				entry.size = variableDesc.Size;
+				buffer.constantBufferData.insert({ variableDesc.Name, entry });
+			}
+
+			// cbDesc.Size is the size the shader compiler reports for the
+			// whole constant buffer, which is what has to be allocated
+			buffer.init(core, cbDesc.Size, maxDrawCalls);
+
+			if (pixelShader)
+				psConstantBuffers.push_back(std::move(buffer));
+			else
+				vsConstantBuffers.push_back(std::move(buffer));
+		}
+
+		reflection->Release();
+
+		if (requireConstantBuffers && psConstantBuffers.empty() && vsConstantBuffers.empty())
+		{
+			report("The shader declares no constant buffers - check the cbuffer in its HLSL");
+			return false;
+		}
+
+		return true;
+	}
+
+	// Write a variable of the named constant buffer. Only the bytes the shader
+	// actually uses are copied, so the CPU side does not need to match the
+	// padding rules (that is the point of the reflection, slide 124).
+	bool update(const std::string& constantBufferName, const std::string& variableName, void* data)
+	{
+		for (ConstantBuffer& cb : psConstantBuffers)
+		{
+			if (cb.name == constantBufferName)
+			{
+				cb.update(variableName, data);
+				return true;
+			}
+		}
+		for (ConstantBuffer& cb : vsConstantBuffers)
+		{
+			if (cb.name == constantBufferName)
+			{
+				cb.update(variableName, data);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// slide 123: bind the constant buffers to the root signature and move the
+	// ring buffers on for the next draw call
+	void apply(Core* core)
+	{
+		for (ConstantBuffer& cb : vsConstantBuffers)
+		{
+			core->getCommandList()->SetGraphicsRootConstantBufferView(0, cb.getGPUAddress());
+			cb.next();
+		}
+		for (ConstantBuffer& cb : psConstantBuffers)
+		{
+			core->getCommandList()->SetGraphicsRootConstantBufferView(1, cb.getGPUAddress());
+			cb.next();
+		}
+	}
+
+	ConstantBuffer* findConstantBuffer(const std::string& constantBufferName)
+	{
+		for (ConstantBuffer& cb : psConstantBuffers)
+			if (cb.name == constantBufferName)
+				return &cb;
+
+		for (ConstantBuffer& cb : vsConstantBuffers)
+			if (cb.name == constantBufferName)
+				return &cb;
+
+		return nullptr;
+	}
+
 	~Shader()
 	{
 		if (blob != nullptr)
@@ -78,7 +206,10 @@ public:
 	Shader& operator=(const Shader&) = delete;
 
 	// Movable, so the ShaderManager can keep them in a container
-	Shader(Shader&& other) noexcept : blob(other.blob)
+	Shader(Shader&& other) noexcept
+		: blob(other.blob)
+		, vsConstantBuffers(std::move(other.vsConstantBuffers))
+		, psConstantBuffers(std::move(other.psConstantBuffers))
 	{
 		other.blob = nullptr;
 	}
@@ -89,6 +220,8 @@ public:
 			if (blob != nullptr)
 				blob->Release();
 			blob = other.blob;
+			vsConstantBuffers = std::move(other.vsConstantBuffers);
+			psConstantBuffers = std::move(other.psConstantBuffers);
 			other.blob = nullptr;
 		}
 		return *this;
