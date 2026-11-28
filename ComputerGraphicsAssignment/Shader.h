@@ -77,6 +77,23 @@ public:
 	Shader(const Shader&) = delete;
 	Shader& operator=(const Shader&) = delete;
 
+	// Movable, so the ShaderManager can keep them in a container
+	Shader(Shader&& other) noexcept : blob(other.blob)
+	{
+		other.blob = nullptr;
+	}
+	Shader& operator=(Shader&& other) noexcept
+	{
+		if (this != &other)
+		{
+			if (blob != nullptr)
+				blob->Release();
+			blob = other.blob;
+			other.blob = nullptr;
+		}
+		return *this;
+	}
+
 private:
 	// This project has no console window, so errors go to the debugger output
 	// and to a message box (see check() in Core.h).
