@@ -602,6 +602,81 @@ public:
 		m[8] = dir.x; m[9] = dir.y; m[10] = dir.z; m[11] = -from.Dot(dir);
 	}
 
+	// -----------------------------------------------------------------------
+	// Static factories
+	//
+	// The methods above change *this* matrix, which does not read well when
+	// building a transform from scratch. These return a new matrix instead:
+	//
+	//     Matrix view = Matrix::LookAt(from, to, up);
+	//     Matrix vp   = Matrix::Perspective(fov, aspect, near, far) * view;
+	//
+	// Our convention is column vector: the matrix multiplies the vector on its
+	// right (see mulPoint), the translation lives in the fourth column, and
+	// A * B means "apply B first, then A".
+	// -----------------------------------------------------------------------
+	static Matrix Identity()
+	{
+		return Matrix();
+	}
+
+	static Matrix Translation(const Vec3& t)
+	{
+		Matrix matrix;
+		matrix.setTranslate(t);
+		return matrix;
+	}
+
+	static Matrix RotationX(float angle)
+	{
+		Matrix matrix;
+		matrix.rotateX(angle);
+		return matrix;
+	}
+
+	static Matrix RotationY(float angle)
+	{
+		Matrix matrix;
+		matrix.rotateY(angle);
+		return matrix;
+	}
+
+	static Matrix RotationZ(float angle)
+	{
+		Matrix matrix;
+		matrix.rotateZ(angle);
+		return matrix;
+	}
+
+	static Matrix Scaling(const Vec3& s)
+	{
+		Matrix matrix;
+		matrix.setScale(s);
+		return matrix;
+	}
+
+	static Matrix Scaling(float s)
+	{
+		Matrix matrix;
+		matrix.setScale(s);
+		return matrix;
+	}
+
+	static Matrix Perspective(float fovDegrees, float aspect, float nearZ, float farZ)
+	{
+		Matrix matrix;
+		matrix.setPerspective(fovDegrees, aspect, nearZ, farZ);
+		return matrix;
+	}
+
+	static Matrix LookAt(const Vec3& from, const Vec3& to, const Vec3& up)
+	{
+		Matrix matrix;
+		matrix.lookAt(from, to, up);
+		return matrix;
+	}
+
+
 	// multiply a 4D vector by the matrix
 	Vec4 operator*(const Vec4& v) const
 	{

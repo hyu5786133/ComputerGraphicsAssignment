@@ -41,6 +41,9 @@
     <ClInclude Include="Math.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="Mesh.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="PSO.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -64,6 +67,9 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
+    <Text Include="MeshShader.txt">
+      <Filter>Shader Files</Filter>
+    </Text>
     <Text Include="VertexShader.txt">
       <Filter>Shader Files</Filter>
     </Text>
@@ -72,5 +78,6 @@
     </Text>
   </ItemGroup>
 </Project>
+
 
 
