@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Windows.h>
+#include <vector>
 
 #include "ConstantBuffer.h"
 #include "Core.h"
@@ -44,6 +45,10 @@ private:
 	GeneralMesh cube;
 	GeneralMesh sphere;
 
+	// A model file can hold several meshes (the acacia has one), so they are
+	// kept in a vector and all drawn with the same world matrix
+	std::vector<GeneralMesh> modelMeshes;
+
 	Shader* meshVertexShader = nullptr;
 	Shader* meshPixelShader = nullptr;
 
@@ -59,4 +64,5 @@ private:
 	Matrix planeWorld;
 	Matrix cubeWorld;
 	Matrix sphereWorld;
+	Matrix modelWorld;
 };

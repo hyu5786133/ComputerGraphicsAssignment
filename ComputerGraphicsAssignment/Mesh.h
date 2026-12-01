@@ -60,6 +60,35 @@ public:
 	GeneralMesh(const GeneralMesh&) = delete;
 	GeneralMesh& operator=(const GeneralMesh&) = delete;
 
+	// Movable, so a set of them can live in a std::vector
+	GeneralMesh(GeneralMesh&& other) noexcept
+	{
+		*this = std::move(other);
+	}
+
+	GeneralMesh& operator=(GeneralMesh&& other) noexcept
+	{
+		if (this != &other)
+		{
+			if (vertexBuffer != nullptr)
+				vertexBuffer->Release();
+			if (indexBuffer != nullptr)
+				indexBuffer->Release();
+
+			vertexBuffer = other.vertexBuffer;
+			indexBuffer = other.indexBuffer;
+			vbView = other.vbView;
+			ibView = other.ibView;
+			inputLayoutDesc = other.inputLayoutDesc;
+			numMeshIndices = other.numMeshIndices;
+
+			other.vertexBuffer = nullptr;
+			other.indexBuffer = nullptr;
+			other.numMeshIndices = 0;
+		}
+		return *this;
+	}
+
 	~GeneralMesh()
 	{
 		if (vertexBuffer != nullptr)
