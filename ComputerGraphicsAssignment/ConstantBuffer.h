@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <Windows.h>
 #include <d3d12.h>
@@ -104,7 +104,7 @@ public:
 	}
 
 	// slide 121: write one variable into the current block
-	void update(std::string variableName, void* data)
+	void update(std::string variableName, const void* data)
 	{
 		auto variable = constantBufferData.find(variableName);
 
@@ -149,3 +149,4 @@ private:
 		}
 	}
 };
+

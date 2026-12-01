@@ -15,10 +15,11 @@
 //
 // Everything that is needed to draw: the geometry, the pipeline state that
 // matches it, and the shaders (which own their reflected constant buffers).
-// Main just turns the crank on it once per frame (slides 90, 106, 123).
+// Main just turns the crank on it once per frame.
 //
-// At the moment the scene is the plane from the Geometry lecture (slide 22)
-// with a camera orbiting it (slide 25).
+// The scene is the plane from the Geometry lecture (slide 22) with a cube
+// (slides 27 - 31) and a sphere (slides 34 - 37) standing on it, seen by a
+// camera orbiting the whole thing (slide 25).
 // ---------------------------------------------------------------------------
 class Scene
 {
@@ -34,9 +35,15 @@ public:
 	void draw(Core* core);
 
 private:
+	// One mesh plus the world matrix it is drawn with
+	void drawMesh(Core* core, GeneralMesh& mesh, const Matrix& world);
+
 	PSOManager psos;
 
-	GeneralMesh mesh;
+	GeneralMesh plane;
+	GeneralMesh cube;
+	GeneralMesh sphere;
+
 	Shader* meshVertexShader = nullptr;
 	Shader* meshPixelShader = nullptr;
 
@@ -44,8 +51,12 @@ private:
 
 	// Matrices for the mesh shader. Our convention is column vector, so
 	// viewProjection = projection * view means "view first, then project".
-	Matrix world;
 	Matrix view;
 	Matrix projection;
 	Matrix viewProjection;
+
+	// Per mesh model -> world transforms
+	Matrix planeWorld;
+	Matrix cubeWorld;
+	Matrix sphereWorld;
 };

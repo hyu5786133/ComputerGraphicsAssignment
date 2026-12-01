@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <Windows.h>
 #include <d3d12.h>
@@ -145,7 +145,7 @@ public:
 	// Write a variable of the named constant buffer. Only the bytes the shader
 	// actually uses are copied, so the CPU side does not need to match the
 	// padding rules (that is the point of the reflection, slide 124).
-	bool update(const std::string& constantBufferName, const std::string& variableName, void* data)
+	bool update(const std::string& constantBufferName, const std::string& variableName, const void* data)
 	{
 		for (ConstantBuffer& cb : psConstantBuffers)
 		{
@@ -237,3 +237,4 @@ private:
 		MessageBoxA(NULL, message.c_str(), "Shader error", MB_OK | MB_ICONERROR);
 	}
 };
+

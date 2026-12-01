@@ -133,6 +133,119 @@ public:
 		inputLayoutDesc = VertexLayoutCache::getStaticLayout();
 	}
 
+	// -------------------------------------------------------------------
+	// Shape helpers (slides 21 - 36)
+	// -------------------------------------------------------------------
+
+	// slide 21: one vertex of a shape
+	static STATIC_VERTEX addVertex(Vec3 p, Vec3 n, float tu, float tv)
+	{
+		STATIC_VERTEX v;
+		v.pos = p;
+		v.normal = n;
+		v.tangent = Vec4(0, 0, 0, 1.0f);	// not used yet
+		v.tu = tu;
+		v.tv = tv;
+		return v;
+	}
+
+	// slides 27 - 30: a cube from -1 to 1, 4 vertices per face so that every
+	// face can have its own normal
+	static void createCube(std::vector<STATIC_VERTEX>& vertices, std::vector<unsigned int>& indices)
+	{
+		const Vec3 p0(-1.0f, -1.0f, -1.0f);
+		const Vec3 p1(1.0f, -1.0f, -1.0f);
+		const Vec3 p2(1.0f, 1.0f, -1.0f);
+		const Vec3 p3(-1.0f, 1.0f, -1.0f);
+		const Vec3 p4(-1.0f, -1.0f, 1.0f);
+		const Vec3 p5(1.0f, -1.0f, 1.0f);
+		const Vec3 p6(1.0f, 1.0f, 1.0f);
+		const Vec3 p7(-1.0f, 1.0f, 1.0f);
+
+		// front
+		vertices.push_back(addVertex(p0, Vec3(0, 0, -1), 0, 1));
+		vertices.push_back(addVertex(p1, Vec3(0, 0, -1), 1, 1));
+		vertices.push_back(addVertex(p2, Vec3(0, 0, -1), 1, 0));
+		vertices.push_back(addVertex(p3, Vec3(0, 0, -1), 0, 0));
+		// back
+		vertices.push_back(addVertex(p5, Vec3(0, 0, 1), 0, 1));
+		vertices.push_back(addVertex(p4, Vec3(0, 0, 1), 1, 1));
+		vertices.push_back(addVertex(p7, Vec3(0, 0, 1), 1, 0));
+		vertices.push_back(addVertex(p6, Vec3(0, 0, 1), 0, 0));
+		// left
+		vertices.push_back(addVertex(p4, Vec3(-1, 0, 0), 0, 1));
+		vertices.push_back(addVertex(p0, Vec3(-1, 0, 0), 1, 1));
+		vertices.push_back(addVertex(p3, Vec3(-1, 0, 0), 1, 0));
+		vertices.push_back(addVertex(p7, Vec3(-1, 0, 0), 0, 0));
+		// right
+		vertices.push_back(addVertex(p1, Vec3(1, 0, 0), 0, 1));
+		vertices.push_back(addVertex(p5, Vec3(1, 0, 0), 1, 1));
+		vertices.push_back(addVertex(p6, Vec3(1, 0, 0), 1, 0));
+		vertices.push_back(addVertex(p2, Vec3(1, 0, 0), 0, 0));
+		// top
+		vertices.push_back(addVertex(p3, Vec3(0, 1, 0), 0, 1));
+		vertices.push_back(addVertex(p2, Vec3(0, 1, 0), 1, 1));
+		vertices.push_back(addVertex(p6, Vec3(0, 1, 0), 1, 0));
+		vertices.push_back(addVertex(p7, Vec3(0, 1, 0), 0, 0));
+		// bottom
+		vertices.push_back(addVertex(p4, Vec3(0, -1, 0), 0, 1));
+		vertices.push_back(addVertex(p5, Vec3(0, -1, 0), 1, 1));
+		vertices.push_back(addVertex(p1, Vec3(0, -1, 0), 1, 0));
+		vertices.push_back(addVertex(p0, Vec3(0, -1, 0), 0, 0));
+
+		// two triangles per face (slide 30)
+		for (unsigned int face = 0; face < 6; face++)
+		{
+			const unsigned int i = face * 4;
+			indices.push_back(i + 0); indices.push_back(i + 1); indices.push_back(i + 2);
+			indices.push_back(i + 0); indices.push_back(i + 2); indices.push_back(i + 3);
+		}
+	}
+
+	// slides 34 - 36: a UV sphere
+	static void createSphere(std::vector<STATIC_VERTEX>& vertices, std::vector<unsigned int>& indices,
+		int rings, int segments, float radius)
+	{
+		// vertices
+		for (int lat = 0; lat <= rings; lat++)
+		{
+			const float theta = lat * PI / rings;
+			const float sinTheta = sinf(theta);
+			const float cosTheta = cosf(theta);
+
+			for (int lon = 0; lon <= segments; lon++)
+			{
+				const float phi = lon * TWO_PI / segments;
+				const float sinPhi = sinf(phi);
+				const float cosPhi = cosf(phi);
+
+				const Vec3 position(radius * sinTheta * cosPhi, radius * cosTheta, radius * sinTheta * sinPhi);
+				const Vec3 normal = position.normalize();
+				const float tu = 1.0f - (float)lon / segments;
+				const float tv = 1.0f - (float)lat / rings;
+
+				vertices.push_back(addVertex(position, normal, tu, tv));
+			}
+		}
+
+		// indices: two triangles per quad of the grid
+		for (int lat = 0; lat < rings; lat++)
+		{
+			for (int lon = 0; lon < segments; lon++)
+			{
+				const unsigned int current = lat * (segments + 1) + lon;
+				const unsigned int next = current + segments + 1;
+
+				indices.push_back(current);
+				indices.push_back(next);
+				indices.push_back(current + 1);
+				indices.push_back(current + 1);
+				indices.push_back(next);
+				indices.push_back(next + 1);
+			}
+		}
+	}
+
 	void draw(Core* core)
 	{
 		ID3D12GraphicsCommandList4* commandList = core->getCommandList();
