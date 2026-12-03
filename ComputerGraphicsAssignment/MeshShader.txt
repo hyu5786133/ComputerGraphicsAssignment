@@ -1,10 +1,21 @@
-// 3D Mesh shader (slides 17 - 20).
+// Mesh shader: transforms, then a textured, alpha cut-out pixel shader.
+//
+// Matrix convention: our C++ Matrix stores rows consecutively and multiplies
+// column vectors (matrix * vector). An HLSL float4x4 in a constant buffer is
+// column major by default, so uploading that array straight in gives the
+// transpose of what HLSL thinks it is, and mul(row_vector, matrix) then
+// computes matrix * vector. In other words: upload the matrices as they are.
 
 cbuffer staticMeshBuffer : register(b0)
 {
     float4x4 W;
     float4x4 VP;
 };
+
+// The texture and its sampler (slides 20 - 22). The sampler itself is a static
+// sampler in the root signature, so only its register is declared here.
+Texture2D tex : register(t0);
+SamplerState samplerLinear : register(s0);
 
 struct VS_INPUT
 {
@@ -19,7 +30,7 @@ struct PS_INPUT
 {
     float4 Pos : SV_POSITION;
     float3 Normal : NORMAL;
-    float4 Tangent : TANGENT;
+    float3 Tangent : TANGENT;
     float2 TexCoords : TEXCOORD;
 };
 
@@ -27,20 +38,27 @@ struct PS_INPUT
 PS_INPUT VS(VS_INPUT input)
 {
     PS_INPUT output;
-    // World matrix，then View-Projection matrix
+    // World matrix, then View-Projection matrix
     output.Pos = mul(input.Pos, W);
     output.Pos = mul(output.Pos, VP);
-    
+
     output.Normal = mul(input.Normal, (float3x3)W);
-    output.Tangent.xyz = mul(input.Tangent.xyz, (float3x3)W);
-    output.Tangent.w = input.Tangent.w;
-    
+    output.Tangent = mul(input.Tangent, (float3x3)W);
+
     output.TexCoords = input.TexCoords;
     return output;
 }
 
-// Visualize normal in pixel shader (slide 20)
+// Sample the albedo texture, and drop pixels the alpha says are cut out
+// (slides 22 and 33)
 float4 PS(PS_INPUT input) : SV_Target0
 {
-    return float4(abs(normalize(input.Normal)) * 0.9f, 1.0f);
+    float4 albedo = tex.Sample(samplerLinear, input.TexCoords);
+
+    if (albedo.a < 0.5)
+    {
+        discard;
+    }
+
+    return float4(albedo.rgb, 1.0);
 }

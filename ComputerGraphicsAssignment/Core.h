@@ -7,6 +7,8 @@
 #include <vector>
 #include <cstdio>
 
+#include "DescriptorHeap.h"
+
 #pragma comment ( lib , "d3d12.lib" )
 #pragma comment ( lib , "dxgi.lib" )
 #pragma comment ( lib , "d3dcompiler.lib" )
@@ -81,6 +83,10 @@ class Core
 public:
 	static const int BUFFER_COUNT = 2;
 
+	// How many texture views the SRV heap can hold (slide 31 uses 16384, which
+	// is gigabytes of room on paper but only 512KB of descriptors in practice)
+	static const int SRV_HEAP_SIZE = 16384;
+
 	IDXGIAdapter1* adapter = nullptr;
 	IDXGIAdapter1* adapterf = nullptr;
 	std::vector <IDXGIAdapter1*> adapters;
@@ -106,6 +112,9 @@ public:
 
 	// only one root signature is used in this project (slide 68)
 	ID3D12RootSignature* rootSignature = nullptr;
+
+	// Heap that holds the shader resource views of every texture (slide 31)
+	DescriptorHeap srvHeap;
 
 	// create fences for the graphics queue (slide 132)
 	GPUFence graphicsQueueFence[2];

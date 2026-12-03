@@ -1,10 +1,11 @@
-﻿#pragma once
+#pragma once
 
 #include <Windows.h>
 #include <d3d12.h>
 #include <d3dcompiler.h>
 #include <string>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <vector>
 
@@ -30,6 +31,10 @@ public:
 	// Constant buffers of this shader, one entry per cbuffer in the HLSL
 	std::vector<ConstantBuffer> vsConstantBuffers;
 	std::vector<ConstantBuffer> psConstantBuffers;
+
+	// Texture name -> register number (t0, t1, ...), filled in by reflect()
+	// (slide 106)
+	std::map<std::string, int> textureBindPoints;
 
 	// slide 65: read the file into a string
 	static std::string readFile(const std::string& filename)
@@ -95,6 +100,19 @@ public:
 
 		D3D12_SHADER_DESC desc;
 		reflection->GetDesc(&desc);
+
+		// slide 106: remember which register each texture is bound to, so that
+		// drawing can point the descriptor table at the right slot
+		for (UINT i = 0; i < desc.BoundResources; i++)
+		{
+			D3D12_SHADER_INPUT_BIND_DESC bindDesc;
+			reflection->GetResourceBindingDesc(i, &bindDesc);
+
+			if (bindDesc.Type == D3D_SIT_TEXTURE)
+			{
+				textureBindPoints.insert({ bindDesc.Name, (int)bindDesc.BindPoint });
+			}
+		}
 
 		for (UINT i = 0; i < desc.ConstantBuffers; i++)
 		{
@@ -166,6 +184,26 @@ public:
 		return false;
 	}
 
+	// slide 107: point the descriptor table at the texture that lives in
+	// heapOffset, so that it lands on the register the shader reads it from.
+	// The table starts at (heapOffset - bindPoint), so table[bindPoint] is the
+	// requested texture.
+	void updateTexturePS(Core* core, const std::string& name, int heapOffset)
+	{
+		auto bindPoint = textureBindPoints.find(name);
+
+		if (bindPoint == textureBindPoints.end() || heapOffset < 0)
+			return;
+
+		const int tableIndex = heapOffset - bindPoint->second;
+
+		if (tableIndex < 0)
+			return;		// the texture sits before the register it would need
+
+		// Root parameter 2 is the descriptor table in Core::createRootSignature
+		core->getCommandList()->SetGraphicsRootDescriptorTable(2, core->srvHeap.getGPUHandle(tableIndex));
+	}
+
 	// slide 123: bind the constant buffers to the root signature and move the
 	// ring buffers on for the next draw call
 	void apply(Core* core)
@@ -210,6 +248,7 @@ public:
 		: blob(other.blob)
 		, vsConstantBuffers(std::move(other.vsConstantBuffers))
 		, psConstantBuffers(std::move(other.psConstantBuffers))
+		, textureBindPoints(std::move(other.textureBindPoints))
 	{
 		other.blob = nullptr;
 	}
@@ -222,6 +261,7 @@ public:
 			blob = other.blob;
 			vsConstantBuffers = std::move(other.vsConstantBuffers);
 			psConstantBuffers = std::move(other.psConstantBuffers);
+			textureBindPoints = std::move(other.textureBindPoints);
 			other.blob = nullptr;
 		}
 		return *this;

@@ -10,6 +10,8 @@
 #include "PSO.h"
 #include "Shader.h"
 #include "ShaderManager.h"
+#include "Texture.h"
+#include "TextureManager.h"
 
 // ---------------------------------------------------------------------------
 // Scene
@@ -36,10 +38,11 @@ public:
 	void draw(Core* core);
 
 private:
-	// One mesh plus the world matrix it is drawn with
-	void drawMesh(Core* core, GeneralMesh& mesh, const Matrix& world);
+	// One mesh plus the world matrix and texture it is drawn with
+	void drawMesh(Core* core, GeneralMesh& mesh, const Matrix& world, Texture* texture);
 
 	PSOManager psos;
+	TextureManager textureManager;
 
 	GeneralMesh plane;
 	GeneralMesh cube;
@@ -48,6 +51,14 @@ private:
 	// A model file can hold several meshes (the acacia has one), so they are
 	// kept in a vector and all drawn with the same world matrix
 	std::vector<GeneralMesh> modelMeshes;
+
+	// The texture each mesh is drawn with, in the same order as modelMeshes
+	std::vector<Texture*> modelTextures;
+
+	// Textures for the shapes we generate ourselves
+	Texture* planeTexture = nullptr;
+	Texture* cubeTexture = nullptr;
+	Texture* sphereTexture = nullptr;
 
 	Shader* meshVertexShader = nullptr;
 	Shader* meshPixelShader = nullptr;

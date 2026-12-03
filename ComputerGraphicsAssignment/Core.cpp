@@ -40,10 +40,14 @@ void Core::init(HWND hwnd, int _width, int _height)
 	// 7. depth buffer and its view (slides 134 - 138)
 	createDepthBuffer();
 
-	// 8. root signature (slides 68 - 70); the PSO needs it
+	// 8. descriptor heap for texture views (slides 23 - 27, 31). Nothing is in
+	//    it yet: textures add their views as they load.
+	check(srvHeap.init(device, SRV_HEAP_SIZE), "CreateDescriptorHeap (srvHeap)");
+
+	// 9. root signature (slides 68 - 70); the PSO needs it
 	createRootSignature();
 
-	// 9. viewport and scissor rectangle (slide 144)
+	// 10. viewport and scissor rectangle (slide 144)
 	viewport.TopLeftX = 0.0f;
 	viewport.TopLeftY = 0.0f;
 	viewport.Width = (float)width;
@@ -261,10 +265,11 @@ void Core::createDepthBuffer()
 
 void Core::createRootSignature()
 {
-	// Root signature with one constant buffer per shader stage (slide 102).
-	// Both sit at register b0; the visibility bits say which stage sees which:
-	//   index 0 -> vertex shader  b0
-	//   index 1 -> pixel shader   b0   <- the pulsing triangle binds this one
+	// Root signature:
+	//   index 0 -> vertex shader  constant buffer b0
+	//   index 1 -> pixel shader   constant buffer b0
+	//   index 2 -> pixel shader   descriptor table of textures t0 - t7
+	// (slides 68 - 70, 28 - 30)
 	std::vector<D3D12_ROOT_PARAMETER> parameters;
 
 	D3D12_ROOT_PARAMETER rootParameterCBVS;
@@ -281,10 +286,44 @@ void Core::createRootSignature()
 	rootParameterCBPS.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 	parameters.push_back(rootParameterCBPS);
 
-	// Update Root Signature Description (slide 103)
+	// slide 28: a range of textures, t0 to t7, taken from wherever the
+	// descriptor table starts
+	D3D12_DESCRIPTOR_RANGE srvRange = {};
+	srvRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+	srvRange.NumDescriptors = 8;
+	srvRange.BaseShaderRegister = 0;
+	srvRange.RegisterSpace = 0;
+	srvRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+
+	D3D12_ROOT_PARAMETER rootParameterTex = {};
+	rootParameterTex.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+	rootParameterTex.DescriptorTable.NumDescriptorRanges = 1;
+	rootParameterTex.DescriptorTable.pDescriptorRanges = &srvRange;
+	rootParameterTex.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+	parameters.push_back(rootParameterTex);
+
+	// slide 29: one static sampler at s0, linear filtering with wrapping
+	D3D12_STATIC_SAMPLER_DESC staticSampler = {};
+	staticSampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+	staticSampler.AddressU = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+	staticSampler.AddressV = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+	staticSampler.AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+	staticSampler.MipLODBias = 0;
+	staticSampler.MaxAnisotropy = 1;
+	staticSampler.ComparisonFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+	staticSampler.BorderColor = D3D12_STATIC_BORDER_COLOR_OPAQUE_BLACK;
+	staticSampler.MinLOD = 0.0f;
+	staticSampler.MaxLOD = D3D12_FLOAT32_MAX;
+	staticSampler.ShaderRegister = 0;	// register(s0)
+	staticSampler.RegisterSpace = 0;
+	staticSampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+
+	// Update Root Signature Description (slides 30, 103)
 	D3D12_ROOT_SIGNATURE_DESC desc = {};
 	desc.NumParameters = (UINT)parameters.size();
 	desc.pParameters = &parameters[0];
+	desc.NumStaticSamplers = 1;
+	desc.pStaticSamplers = &staticSampler;
 	desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
 
 	ID3DBlob* serialized = nullptr;
@@ -434,6 +473,11 @@ void Core::beginRenderPass()
 	getCommandList()->RSSetViewports(1, &viewport);
 	getCommandList()->RSSetScissorRects(1, &scissorRect);
 	getCommandList()->SetGraphicsRootSignature(rootSignature);
+
+	// slide 31: the SRV heap has to be bound before any descriptor table is
+	// used, so it is done once here with the rest of the per frame setup
+	ID3D12DescriptorHeap* heaps[] = { srvHeap.heap };
+	getCommandList()->SetDescriptorHeaps(1, heaps);
 }
 
 void Core::finishFrame()
