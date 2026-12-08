@@ -3,6 +3,7 @@
 #include <Windows.h>
 #include <vector>
 
+#include "Animation.h"
 #include "ConstantBuffer.h"
 #include "Core.h"
 #include "Math.h"
@@ -59,6 +60,14 @@ private:
 	Texture* planeTexture = nullptr;
 	Texture* cubeTexture = nullptr;
 	Texture* sphereTexture = nullptr;
+
+	// --- animated model (Animation slides 58 - 68) ---------------------
+	std::vector<GeneralMesh> animatedMeshes;
+	std::vector<Texture*> animatedTextures;
+	Animation animatedAnimation;
+	AnimationInstance animatedInstance;
+	Shader* animatedVertexShader = nullptr;
+	Matrix animatedWorld;
 
 	Shader* meshVertexShader = nullptr;
 	Shader* meshPixelShader = nullptr;

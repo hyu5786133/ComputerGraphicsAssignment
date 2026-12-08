@@ -35,6 +35,9 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="Animation.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="ConstantBuffer.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -85,6 +88,9 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
+    <Text Include="AnimatedVertexShader.txt">
+      <Filter>Shader Files</Filter>
+    </Text>
     <Text Include="MeshShader.txt">
       <Filter>Shader Files</Filter>
     </Text>
@@ -96,4 +102,5 @@
     </Text>
   </ItemGroup>
 </Project>
+
 

@@ -151,6 +151,7 @@
     <ClCompile Include="Window.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="Animation.h" />
     <ClInclude Include="ConstantBuffer.h" />
     <ClInclude Include="Core.h" />
     <ClInclude Include="DescriptorHeap.h" />
@@ -170,6 +171,7 @@
   </ItemGroup>
   <ItemGroup>
     <Text Include="VertexShader.txt" />
+    <Text Include="AnimatedVertexShader.txt" />
     <Text Include="MeshShader.txt" />
     <Text Include="PixelShader.txt" />
   </ItemGroup>
@@ -177,4 +179,5 @@
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
 </Project>
+
 

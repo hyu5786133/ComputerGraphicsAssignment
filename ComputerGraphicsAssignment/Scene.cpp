@@ -19,6 +19,14 @@ static const float PLANE_SCALE = 20.0f / 30.0f;
 // Geometry lecture).
 static const float MODEL_SCALE = 0.012f;
 
+// The T-rex is about 300 x 580 x 1295 units, so 0.008 makes it 2.4 x 4.6 x 10.4
+// world units: it stands on the floor and fits on it lengthways.
+static const float ANIMATED_MODEL_SCALE = 0.008f;
+
+// The animated shader carries all 256 bone matrices (16KB), so its constant
+// buffer ring only needs to be deep enough to cover the frames in flight
+static const unsigned int ANIMATION_MAX_DRAW_CALLS = 64;
+
 // GEMStaticVertex and STATIC_VERTEX both hold position, normal, tangent, u, v
 // as plain floats, so they are the same 48 bytes and the model data can be
 // memcpy'd straight into a vertex buffer (slide 113 of the Geometry lecture).
@@ -151,9 +159,130 @@ bool Scene::init(Core* core, ShaderManager& shaderManager)
 	if (planeTexture == nullptr || cubeTexture == nullptr || sphereTexture == nullptr)
 		return false;
 
+	// =====================================================================
+	// Animated model (Animation slides 58 - 63)
+	// =====================================================================
+	animatedVertexShader = shaderManager.get("animatedVS", "AnimatedVertexShader.txt", "VS", "vs_5_0");
+
+	if (animatedVertexShader == nullptr)
+		return false;
+
+	// The bones are in the vertex shader's constant buffer (slide 67)
+	if (!animatedVertexShader->reflect(core, ANIMATION_MAX_DRAW_CALLS, false, true))
+		return false;
+
+	const std::string animatedFilename = "Models/TRex.gem";
+	{
+		std::ifstream test(animatedFilename, std::ios::binary);
+		if (!test.good())
+		{
+			MessageBoxA(NULL,
+				"Could not open Models/TRex.gem\n\nRun the program from the project folder.",
+				"Model not found", MB_OK | MB_ICONERROR);
+			return false;
+		}
+	}
+
+	GEMLoader::GEMModelLoader animatedLoader;
+	std::vector<GEMLoader::GEMMesh> animatedGemMeshes;
+	GEMLoader::GEMAnimation gemAnimation;
+	animatedLoader.load(animatedFilename, animatedGemMeshes, gemAnimation);
+
+	if (animatedGemMeshes.empty() || gemAnimation.bones.empty())
+		return false;
+
+	// slide 59: copy the animated vertices into a vertex buffer each
+	animatedMeshes.resize(animatedGemMeshes.size());
+
+	for (size_t i = 0; i < animatedGemMeshes.size(); i++)
+	{
+		std::vector<ANIMATED_VERTEX> animatedVertices(animatedGemMeshes[i].verticesAnimated.size());
+
+		if (!animatedVertices.empty())
+		{
+			memcpy(&animatedVertices[0], &animatedGemMeshes[i].verticesAnimated[0],
+				animatedVertices.size() * sizeof(ANIMATED_VERTEX));
+		}
+
+		animatedMeshes[i].init(core, animatedVertices, animatedGemMeshes[i].indices);
+	}
+
+	// slide 60: bones
+	for (size_t i = 0; i < gemAnimation.bones.size(); i++)
+	{
+		Bone bone;
+		bone.name = gemAnimation.bones[i].name;
+		memcpy(&bone.offset, &gemAnimation.bones[i].offset, 16 * sizeof(float));
+		bone.parentIndex = gemAnimation.bones[i].parentIndex;
+		animatedAnimation.skeleton.bones.push_back(bone);
+	}
+
+	memcpy(&animatedAnimation.skeleton.globalInverse, &gemAnimation.globalInverse, 16 * sizeof(float));
+
+	// slide 61: the animation sequences (this model has attack, death, Idle,
+	// idle2, roar, Run and walk)
+	for (size_t i = 0; i < gemAnimation.animations.size(); i++)
+	{
+		const GEMLoader::GEMAnimationSequence& gemSequence = gemAnimation.animations[i];
+
+		AnimationSequence sequence;
+		sequence.ticksPerSecond = gemSequence.ticksPerSecond;
+
+		for (size_t f = 0; f < gemSequence.frames.size(); f++)
+		{
+			const GEMLoader::GEMAnimationFrame& gemFrame = gemSequence.frames[f];
+
+			AnimationFrame frame;
+
+			for (size_t b = 0; b < gemFrame.positions.size(); b++)
+			{
+				Vec3 position;
+				Vec3 scale;
+				Quaternion rotation;
+
+				// the GEM types are the same layout as ours
+				memcpy(&position, &gemFrame.positions[b], sizeof(Vec3));
+				memcpy(&rotation, &gemFrame.rotations[b], sizeof(Quaternion));
+				memcpy(&scale, &gemFrame.scales[b], sizeof(Vec3));
+
+				frame.positions.push_back(position);
+				frame.rotations.push_back(rotation);
+				frame.scales.push_back(scale);
+			}
+
+			sequence.frames.push_back(frame);
+		}
+
+		animatedAnimation.animations.insert({ gemSequence.name, sequence });
+	}
+
+	// the instance is what actually plays an animation (slide 55)
+	animatedInstance.animation = &animatedAnimation;
+
+	// textures, from each mesh's material (slide 110 of Geometry)
+	animatedTextures.resize(animatedMeshes.size());
+
+	for (size_t i = 0; i < animatedMeshes.size(); i++)
+	{
+		const std::string albedoFilename = animatedGemMeshes[i].material.find("albedo").getValue();
+
+		animatedTextures[i] = albedoFilename.empty()
+			? nullptr
+			: loadTexture(core, textureManager, albedoFilename);
+
+		if (animatedTextures[i] == nullptr)
+			return false;
+	}
+
 	// Every mesh uses the same shaders and the same vertex layout, so one
 	// pipeline state covers all of them (slide 23 of Geometry)
 	psos.createPSO(core, "Mesh", meshVertexShader->blob, meshPixelShader->blob, plane.inputLayoutDesc);
+
+	// The animated mesh has a different vertex layout (bone ids and weights) and
+	// its own vertex shader; the pixel shader is shared with the static mesh
+	// (slide 62)
+	psos.createPSO(core, "Animated", animatedVertexShader->blob, meshPixelShader->blob,
+		animatedMeshes[0].inputLayoutDesc);
 
 	return true;
 }
@@ -178,13 +307,21 @@ void Scene::update(float dt, float width, float height)
 	// The cube is 2 units across, so it sits on the floor when its centre is
 	// at y = 1. Translation * Rotation applies the rotation first, so the cube
 	// spins around its own centre instead of around the origin.
-	cubeWorld = Matrix::Translation(Vec3(4.0f, 1.0f, 2.0f)) * Matrix::RotationY(time * 0.8f);
+	cubeWorld = Matrix::Translation(Vec3(7.0f, 1.0f, 1.0f)) * Matrix::RotationY(time * 0.8f);
 
 	// The sphere has radius 1, so it also sits on the floor at y = 1
-	sphereWorld = Matrix::Translation(Vec3(4.0f, 1.0f, -2.5f));
+	sphereWorld = Matrix::Translation(Vec3(7.0f, 1.0f, 5.5f));
 
 	// The model's own base is at y = 0, so it only needs scaling and moving
-	modelWorld = Matrix::Translation(Vec3(-4.0f, 0.0f, 0.0f)) * Matrix::Scaling(MODEL_SCALE);
+	modelWorld = Matrix::Translation(Vec3(-7.0f, 0.0f, -4.0f)) * Matrix::Scaling(MODEL_SCALE);
+
+	// The T-rex stands in the middle of the floor. Scale * Translation would
+	// move it in model space, so the translation goes on the left.
+	animatedWorld = Matrix::Translation(Vec3(0.0f, 0.0f, 0.0f)) * Matrix::Scaling(ANIMATED_MODEL_SCALE);
+
+	// slide 68: advance the animation, which fills in the bone matrices used by
+	// the vertex shader
+	animatedInstance.update("Run", dt);
 }
 
 void Scene::drawMesh(Core* core, GeneralMesh& mesh, const Matrix& world, Texture* texture)
@@ -222,5 +359,25 @@ void Scene::draw(Core* core)
 	for (size_t i = 0; i < modelMeshes.size(); i++)
 	{
 		drawMesh(core, modelMeshes[i], modelWorld, modelTextures[i]);
+	}
+
+	// --- animated model (Animation slide 68) ---------------------------
+	psos.bind(core, "Animated");
+
+	for (size_t i = 0; i < animatedMeshes.size(); i++)
+	{
+		animatedVertexShader->update("animatedMeshBuffer", "W", &animatedWorld);
+		animatedVertexShader->update("animatedMeshBuffer", "VP", &viewProjection);
+
+		// the 256 bone matrices, straight out of the animation instance
+		animatedVertexShader->update("animatedMeshBuffer", "bones", animatedInstance.matrices);
+		animatedVertexShader->apply(core);
+
+		if (animatedTextures[i] != nullptr)
+		{
+			meshPixelShader->updateTexturePS(core, "tex", animatedTextures[i]->heapOffset);
+		}
+
+		animatedMeshes[i].draw(core);
 	}
 }

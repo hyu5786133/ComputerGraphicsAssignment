@@ -1,0 +1,62 @@
+// Animated vertex shader (slides 64 - 67).
+//
+// The pixel shader is not in this file: the animated mesh uses the same textured
+// pixel shader as the static mesh, from MeshShader.txt, so PSO "Animated" is
+// built from this file's VS and MeshShader.txt's PS.
+//
+// Matrix convention: our C++ Matrix stores rows consecutively and multiplies
+// column vectors, while an HLSL float4x4 in a constant buffer is column major,
+// so mul(row_vector, matrix) here computes matrix * vector. Upload matrices as
+// they are.
+
+cbuffer animatedMeshBuffer : register(b0)
+{
+	float4x4 W;
+	float4x4 VP;
+	float4x4 bones[256];
+};
+
+struct VS_INPUT
+{
+	float4 Pos : POSITION;
+	float3 Normal : NORMAL;
+	float4 Tangent : TANGENT;
+	float2 TexCoords : TEXCOORD;
+	uint4 BoneIDs : BONEIDS;
+	float4 BoneWeights : BONEWEIGHTS;
+};
+
+struct PS_INPUT
+{
+	float4 Pos : SV_POSITION;
+	float3 Normal : NORMAL;
+	float3 Tangent : TANGENT;
+	float2 TexCoords : TEXCOORD;
+};
+
+PS_INPUT VS( VS_INPUT input )
+{
+	PS_INPUT output;
+
+	// slide 66: build one transform from the (up to) four bones that influence
+	// this vertex, weighted by how much each one matters
+	float4x4 transform = bones[input.BoneIDs[0]] * input.BoneWeights[0];
+	transform += bones[input.BoneIDs[1]] * input.BoneWeights[1];
+	transform += bones[input.BoneIDs[2]] * input.BoneWeights[2];
+	transform += bones[input.BoneIDs[3]] * input.BoneWeights[3];
+
+	output.Pos = mul(input.Pos, transform);
+	output.Pos = mul(output.Pos, W);
+	output.Pos = mul(output.Pos, VP);
+
+	output.Normal = mul(input.Normal, (float3x3)transform);
+	output.Normal = mul(output.Normal, (float3x3)W);
+	output.Normal = normalize(output.Normal);
+
+	output.Tangent = mul(input.Tangent.xyz, (float3x3)transform);
+	output.Tangent = mul(output.Tangent, (float3x3)W);
+	output.Tangent = normalize(output.Tangent);
+
+	output.TexCoords = input.TexCoords;
+	return output;
+}
