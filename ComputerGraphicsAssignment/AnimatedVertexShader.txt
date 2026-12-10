@@ -1,8 +1,10 @@
 // Animated vertex shader (slides 64 - 67).
 //
-// The pixel shader is not in this file: the animated mesh uses the same textured
-// pixel shader as the static mesh, from MeshShader.txt, so PSO "Animated" is
-// built from this file's VS and MeshShader.txt's PS.
+// The pixel shader is not in this file: the animated mesh uses the same
+// textured, normal mapped, lit pixel shader as the static mesh, from
+// MeshShader.txt, so PSO "Animated" is built from this file's VS and
+// MeshShader.txt's PS. That also means the lighting constant buffer is
+// declared there, not here.
 //
 // Matrix convention: our C++ Matrix stores rows consecutively and multiplies
 // column vectors, while an HLSL float4x4 in a constant buffer is column major,
@@ -32,6 +34,7 @@ struct PS_INPUT
 	float3 Normal : NORMAL;
 	float3 Tangent : TANGENT;
 	float2 TexCoords : TEXCOORD;
+	float3 WorldPos : WORLDPOS;
 };
 
 PS_INPUT VS( VS_INPUT input )
@@ -45,9 +48,12 @@ PS_INPUT VS( VS_INPUT input )
 	transform += bones[input.BoneIDs[2]] * input.BoneWeights[2];
 	transform += bones[input.BoneIDs[3]] * input.BoneWeights[3];
 
-	output.Pos = mul(input.Pos, transform);
-	output.Pos = mul(output.Pos, W);
-	output.Pos = mul(output.Pos, VP);
+	// skin, then world, then view-projection
+	float4 world = mul(input.Pos, transform);
+	world = mul(world, W);
+
+	output.Pos = mul(world, VP);
+	output.WorldPos = world.xyz;
 
 	output.Normal = mul(input.Normal, (float3x3)transform);
 	output.Normal = mul(output.Normal, (float3x3)W);

@@ -1,4 +1,4 @@
-﻿#include "Scene.h"
+#include "Scene.h"
 
 #include <fstream>
 
@@ -48,6 +48,28 @@ static Texture* loadTexture(Core* core, TextureManager& textureManager, const st
 	return texture;
 }
 
+// Build a material out of a GEM material description: "albedo" and "nh" hold
+// the file names (slide 110 of Geometry). Anything missing falls back to the
+// flat normal map / no albedo.
+static MeshMaterial loadMaterial(Core* core, TextureManager& textureManager,
+	GEMLoader::GEMMaterial& gemMaterial, Texture* flatNormalMap)
+{
+	MeshMaterial material;
+
+	const std::string albedoFilename = gemMaterial.find("albedo").getValue();
+	const std::string normalFilename = gemMaterial.find("nh").getValue();
+
+	material.albedo = albedoFilename.empty()
+		? nullptr
+		: loadTexture(core, textureManager, albedoFilename);
+
+	material.normalMap = normalFilename.empty()
+		? flatNormalMap
+		: loadTexture(core, textureManager, normalFilename);
+
+	return material;
+}
+
 bool Scene::init(Core* core, ShaderManager& shaderManager)
 {
 	// The mesh shader has a vertex shader and a pixel shader in one file
@@ -59,12 +81,19 @@ bool Scene::init(Core* core, ShaderManager& shaderManager)
 		return false;
 
 	// Inspect the compiled shaders and build a constant buffer for each
-	// cbuffer they declare, and remember which register the texture is on
+	// cbuffer they declare, and remember which register each texture is on
 	// (slides 106, 115 - 117)
 	if (!meshVertexShader->reflect(core, MAX_DRAW_CALLS, false, true))
 		return false;
-	if (!meshPixelShader->reflect(core, MAX_DRAW_CALLS, true))
+	if (!meshPixelShader->reflect(core, MAX_DRAW_CALLS, true, true))
 		return false;
+
+	// A 1x1 flat normal map, so every material can be sampled
+	{
+		const unsigned char flatNormalPixels[4] = { 128, 128, 255, 255 };
+		if (!flatNormalMap.createFromPixels(core, 1, 1, flatNormalPixels))
+			return false;
+	}
 
 	std::vector<STATIC_VERTEX> vertices;
 	std::vector<unsigned int> indices;
@@ -132,32 +161,6 @@ bool Scene::init(Core* core, ShaderManager& shaderManager)
 
 		modelMeshes[i].init(core, meshVertices, gemMeshes[i].indices);
 	}
-
-	// --- textures (slides 98 - 105) ------------------------------------
-	// The model says which texture it wants in its material (slide 110)
-	modelTextures.resize(modelMeshes.size());
-
-	for (size_t i = 0; i < modelMeshes.size(); i++)
-	{
-		const std::string albedoFilename = gemMeshes[i].material.find("albedo").getValue();
-
-		modelTextures[i] = albedoFilename.empty()
-			? nullptr
-			: loadTexture(core, textureManager, albedoFilename);
-
-		if (modelTextures[i] == nullptr)
-			return false;
-	}
-
-	// The shapes we generate have no material of their own. The three maps that
-	// came with the model are used instead, which also proves that several
-	// textures can live in the heap at once and be picked per draw call.
-	planeTexture = loadTexture(core, textureManager, "Models/Textures/Textures1_alb.png");
-	cubeTexture = loadTexture(core, textureManager, "Models/Textures/Textures1_nh.png");
-	sphereTexture = loadTexture(core, textureManager, "Models/Textures/Textures1_rmax.png");
-
-	if (planeTexture == nullptr || cubeTexture == nullptr || sphereTexture == nullptr)
-		return false;
 
 	// =====================================================================
 	// Animated model (Animation slides 58 - 63)
@@ -258,20 +261,38 @@ bool Scene::init(Core* core, ShaderManager& shaderManager)
 
 	// the state machine in front of the animation data (slides 80 - 86)
 	initAnimationController();
-	// textures, from each mesh's material (slide 110 of Geometry)
-	animatedTextures.resize(animatedMeshes.size());
+
+	// =====================================================================
+	// Textures and materials (slides 98 - 110)
+	// =====================================================================
+	for (size_t i = 0; i < modelMeshes.size(); i++)
+	{
+		// The acacia's "nh" map is not a standard tangent space normal map (its
+		// average colour is (254, 127, 127), not the (128, 128, 255) a flat
+		// normal is stored as), so it is drawn with the flat normal instead.
+		// The T-rex's map is standard, so it gets the real one below.
+		modelMaterials.push_back(loadMaterial(core, textureManager, gemMeshes[i].material, &flatNormalMap));
+		modelMaterials.back().normalMap = &flatNormalMap;
+	}
 
 	for (size_t i = 0; i < animatedMeshes.size(); i++)
 	{
-		const std::string albedoFilename = animatedGemMeshes[i].material.find("albedo").getValue();
-
-		animatedTextures[i] = albedoFilename.empty()
-			? nullptr
-			: loadTexture(core, textureManager, albedoFilename);
-
-		if (animatedTextures[i] == nullptr)
-			return false;
+		animatedMaterials.push_back(loadMaterial(core, textureManager,
+			animatedGemMeshes[i].material, &flatNormalMap));
 	}
+
+	// The shapes we generate have no material of their own
+	planeMaterial.albedo = loadTexture(core, textureManager, "Models/Textures/Textures1_alb.png");
+	planeMaterial.normalMap = &flatNormalMap;
+
+	cubeMaterial.albedo = loadTexture(core, textureManager, "Models/Textures/Textures1_rmax.png");
+	cubeMaterial.normalMap = &flatNormalMap;
+
+	sphereMaterial.albedo = loadTexture(core, textureManager, "Models/Textures/Textures1_rmax.png");
+	sphereMaterial.normalMap = &flatNormalMap;
+
+	if (planeMaterial.albedo == nullptr || cubeMaterial.albedo == nullptr || sphereMaterial.albedo == nullptr)
+		return false;
 
 	// Every mesh uses the same shaders and the same vertex layout, so one
 	// pipeline state covers all of them (slide 23 of Geometry)
@@ -282,6 +303,20 @@ bool Scene::init(Core* core, ShaderManager& shaderManager)
 	// (slide 62)
 	psos.createPSO(core, "Animated", animatedVertexShader->blob, meshPixelShader->blob,
 		animatedMeshes[0].inputLayoutDesc);
+
+	// One directional light coming from above and behind the default camera,
+	// plus a little ambient so shadowed sides are not pure black
+	lightDirection = Vec4(0.35f, 0.80f, 0.45f, 0.0f);
+	lightDirection = Vec4(lightDirection.x, lightDirection.y, lightDirection.z, 0.0f);
+	{
+		const float length = sqrtf(lightDirection.x * lightDirection.x
+			+ lightDirection.y * lightDirection.y + lightDirection.z * lightDirection.z);
+		lightDirection.x /= length;
+		lightDirection.y /= length;
+		lightDirection.z /= length;
+	}
+
+	lightColour = Vec4(1.0f, 0.96f, 0.88f, 1.0f);		// slightly warm white
 
 	return true;
 }
@@ -294,8 +329,8 @@ void Scene::update(float dt, Window& win)
 	time += dt;
 
 	// Camera orbiting the scene (slide 25 of Geometry), framed so that the
-	// tree, the cube and the sphere are all in shot
-	const Vec3 cameraPosition(16.0f * cosf(time), 9.0f, 16.0f * sinf(time));
+	// tree, the cube, the sphere and the dinosaur are all in shot
+	cameraPosition = Vec3(16.0f * cosf(time), 9.0f, 16.0f * sinf(time));
 	view = Matrix::LookAt(cameraPosition, Vec3(0, 2.5f, 0), Vec3(0, 1, 0));
 
 	projection = Matrix::Perspective(45.0f, width / height, 0.1f, 100.0f);
@@ -317,15 +352,32 @@ void Scene::update(float dt, Window& win)
 	// The model's own base is at y = 0, so it only needs scaling and moving
 	modelWorld = Matrix::Translation(Vec3(-7.0f, 0.0f, -4.0f)) * Matrix::Scaling(MODEL_SCALE);
 
-	// The T-rex stands in the middle of the floor. Scale * Translation would
-	// move it in model space, so the translation goes on the left.
+	// The T-rex stands in the middle of the floor
 	animatedWorld = Matrix::Translation(Vec3(0.0f, 0.0f, 0.0f)) * Matrix::Scaling(ANIMATED_MODEL_SCALE);
+
+	// The light travels with the camera a little, so the scene is never lit
+	// from directly behind and stays readable while the camera orbits
+	Vec3 lightDir(cosf(time) * 0.35f + 0.35f, 0.85f, sinf(time) * 0.35f + 0.45f);
+	const float lightLength = sqrtf(lightDir.x * lightDir.x + lightDir.y * lightDir.y + lightDir.z * lightDir.z);
+	lightDirection = Vec4(lightDir.x / lightLength, lightDir.y / lightLength, lightDir.z / lightLength, 0.0f);
+
+	// w carries the ambient strength
+	lightCamera = Vec4(cameraPosition.x, cameraPosition.y, cameraPosition.z, 0.18f);
 
 	// Feed the player's input into the animation state machine, then advance it
 	// (slides 68 and 80 - 86)
 	updateAnimationInput(win, dt);
 
 	animatedController.update(dt);
+}
+
+void Scene::updateLighting(Core* core)
+{
+	// The pixel shader's own constant buffer (root parameter 1)
+	meshPixelShader->update("lightingBuffer", "lightDirection", &lightDirection);
+	meshPixelShader->update("lightingBuffer", "lightColour", &lightColour);
+	meshPixelShader->update("lightingBuffer", "cameraPosition", &lightCamera);
+	meshPixelShader->apply(core);
 }
 
 bool Scene::keyPressed(Window& win, int key)
@@ -345,7 +397,6 @@ void Scene::updateAnimationInput(Window& win, float dt)
 	animationSpeed = win.keys['W'] ? (running ? 3.0f : 1.0f) : 0.0f;
 
 	animatedController.setFloat("speed", animationSpeed);
-
 
 	// One off actions, on the frame the key goes down
 	if (keyPressed(win, 'R'))
@@ -393,7 +444,7 @@ void Scene::initAnimationController()
 	animatedController.addTransition("Attack", "Idle", AnimationCondition::AnimationFinished, "", 0.0f, 0.25f);
 }
 
-void Scene::drawMesh(Core* core, GeneralMesh& mesh, const Matrix& world, Texture* texture)
+void Scene::drawMesh(Core* core, GeneralMesh& mesh, const Matrix& world, const MeshMaterial& material)
 {
 	// Every mesh gets its own constant buffer slot: update() writes the block
 	// of the current draw call, apply() binds it and moves the ring on
@@ -402,11 +453,9 @@ void Scene::drawMesh(Core* core, GeneralMesh& mesh, const Matrix& world, Texture
 	meshVertexShader->update("staticMeshBuffer", "VP", &viewProjection);
 	meshVertexShader->apply(core);
 
-	// Point the descriptor table at this mesh's texture (slide 107)
-	if (texture != nullptr)
-	{
-		meshPixelShader->updateTexturePS(core, "tex", texture->heapOffset);
-	}
+	// Material textures: albedo in table 2 (t0), normal map in table 3 (t1)
+	meshPixelShader->bindTexture(core, 2, material.albedo == nullptr ? -1 : material.albedo->heapOffset);
+	meshPixelShader->bindTexture(core, 3, material.normalMap == nullptr ? -1 : material.normalMap->heapOffset);
 
 	mesh.draw(core);
 }
@@ -416,18 +465,20 @@ void Scene::draw(Core* core)
 	// Viewport, scissor rect, root signature and the SRV heap (slides 31, 71)
 	core->beginRenderPass();
 
+	// Lighting for every mesh this frame (one slot in the ring buffer)
+	updateLighting(core);
+
 	// Shaders and layout are the same for every mesh
 	psos.bind(core, "Mesh");
 
-	drawMesh(core, plane, planeWorld, planeTexture);
-	drawMesh(core, cube, cubeWorld, cubeTexture);
-	drawMesh(core, sphere, sphereWorld, sphereTexture);
+	drawMesh(core, plane, planeWorld, planeMaterial);
+	drawMesh(core, cube, cubeWorld, cubeMaterial);
+	drawMesh(core, sphere, sphereWorld, sphereMaterial);
 
-	// The model is drawn one mesh at a time (slide 114 of Geometry); the acacia
-	// is a single mesh, but a model file can contain several
+	// The model is drawn one mesh at a time (slide 114 of Geometry)
 	for (size_t i = 0; i < modelMeshes.size(); i++)
 	{
-		drawMesh(core, modelMeshes[i], modelWorld, modelTextures[i]);
+		drawMesh(core, modelMeshes[i], modelWorld, modelMaterials[i]);
 	}
 
 	// --- animated model (Animation slide 68) ---------------------------
@@ -443,14 +494,16 @@ void Scene::draw(Core* core)
 		animatedVertexShader->update("animatedMeshBuffer", "bones", animatedController.boneMatrices());
 		animatedVertexShader->apply(core);
 
-		if (animatedTextures[i] != nullptr)
+		if (animatedMaterials[i].albedo != nullptr)
 		{
-			meshPixelShader->updateTexturePS(core, "tex", animatedTextures[i]->heapOffset);
+			meshPixelShader->bindTexture(core, 2, animatedMaterials[i].albedo->heapOffset);
+		}
+
+		if (animatedMaterials[i].normalMap != nullptr)
+		{
+			meshPixelShader->bindTexture(core, 3, animatedMaterials[i].normalMap->heapOffset);
 		}
 
 		animatedMeshes[i].draw(core);
 	}
 }
-
-
-

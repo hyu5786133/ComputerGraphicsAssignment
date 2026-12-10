@@ -1,4 +1,4 @@
-// Mesh shader: transforms, then a textured, alpha cut-out pixel shader.
+// Mesh shader: transforms, then a textured, normal mapped and lit pixel shader.
 //
 // Matrix convention: our C++ Matrix stores rows consecutively and multiplies
 // column vectors (matrix * vector). An HLSL float4x4 in a constant buffer is
@@ -12,9 +12,19 @@ cbuffer staticMeshBuffer : register(b0)
     float4x4 VP;
 };
 
-// The texture and its sampler (slides 20 - 22). The sampler itself is a static
-// sampler in the root signature, so only its register is declared here.
+// Lighting and camera, in the pixel shader's own constant buffer (root
+// parameter 1). The same block is declared by the animated shader's file, so
+// both pipeline states light their pixels the same way.
+cbuffer lightingBuffer : register(b0)
+{
+    float4 lightDirection;  // xyz: direction towards the light, w: unused
+    float4 lightColour;     // rgb: light colour, a: intensity
+    float4 cameraPosition;  // xyz: camera in world space, w: ambient strength
+};
+
+// Material textures: albedo at t0, tangent space normal map at t1
 Texture2D tex : register(t0);
+Texture2D normalTex : register(t1);
 SamplerState samplerLinear : register(s0);
 
 struct VS_INPUT
@@ -32,33 +42,67 @@ struct PS_INPUT
     float3 Normal : NORMAL;
     float3 Tangent : TANGENT;
     float2 TexCoords : TEXCOORD;
+    float3 WorldPos : WORLDPOS;
 };
 
 // Updates to the vertex shader (slide 19)
 PS_INPUT VS(VS_INPUT input)
 {
     PS_INPUT output;
+
+    float4 world = mul(input.Pos, W);
+
     // World matrix, then View-Projection matrix
-    output.Pos = mul(input.Pos, W);
-    output.Pos = mul(output.Pos, VP);
+    output.Pos = mul(world, VP);
+    output.WorldPos = world.xyz;
 
     output.Normal = mul(input.Normal, (float3x3)W);
-    output.Tangent = mul(input.Tangent, (float3x3)W);
+    output.Tangent = mul(input.Tangent.xyz, (float3x3)W);
 
     output.TexCoords = input.TexCoords;
     return output;
 }
 
-// Sample the albedo texture, and drop pixels the alpha says are cut out
-// (slides 22 and 33)
+// Sample the albedo, apply the normal map, then light the result with one
+// directional light plus ambient
 float4 PS(PS_INPUT input) : SV_Target0
 {
     float4 albedo = tex.Sample(samplerLinear, input.TexCoords);
 
+    // Alpha test: drop pixels the texture says are cut out (slide 33)
     if (albedo.a < 0.5)
     {
         discard;
     }
 
-    return float4(albedo.rgb, 1.0);
+    // Normal mapping: the texture stores a normal in tangent space, so build a
+    // tangent basis (T, B, N) and transform it into world space. The tangent
+    // is re-orthogonalised against the interpolated normal, because
+    // interpolation does not keep them perpendicular.
+    float3 N = normalize(input.Normal);
+    float3 T = input.Tangent - N * dot(N, input.Tangent);
+
+    // Meshes without proper tangents would leave T at zero length, so fall back
+    // to any vector perpendicular to N
+    float tangentLength = length(T);
+    T = (tangentLength > 1e-5)
+        ? T / tangentLength
+        : normalize(cross(N, abs(N.y) < 0.99 ? float3(0, 1, 0) : float3(1, 0, 0)));
+
+    float3 B = cross(N, T);
+
+    float3 tangentSpaceNormal = normalTex.Sample(samplerLinear, input.TexCoords).xyz * 2.0 - 1.0;
+    float3 worldNormal = normalize(tangentSpaceNormal.x * T
+        + tangentSpaceNormal.y * B
+        + tangentSpaceNormal.z * N);
+
+    // Lambert diffuse + ambient
+    float3 L = normalize(lightDirection.xyz);
+    float NdotL = saturate(dot(worldNormal, L));
+
+    float3 light = lightColour.rgb * lightColour.a;
+    float3 diffuse = albedo.rgb * light * NdotL;
+    float3 ambient = albedo.rgb * cameraPosition.w;
+
+    return float4(diffuse + ambient, 1.0);
 }

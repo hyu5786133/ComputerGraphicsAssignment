@@ -184,6 +184,18 @@ public:
 		return false;
 	}
 
+	// Point one of the single descriptor tables at a texture in the SRV heap.
+	// Root parameter 2 is the albedo slot (t0) and 3 is the normal map (t1),
+	// see Core::createRootSignature.
+	void bindTexture(Core* core, unsigned int rootParameter, int heapOffset)
+	{
+		if (heapOffset < 0)
+			return;
+
+		core->getCommandList()->SetGraphicsRootDescriptorTable(rootParameter,
+			core->srvHeap.getGPUHandle(heapOffset));
+	}
+
 	// slide 107: point the descriptor table at the texture that lives in
 	// heapOffset, so that it lands on the register the shader reads it from.
 	// The table starts at (heapOffset - bindPoint), so table[bindPoint] is the
@@ -200,7 +212,8 @@ public:
 		if (tableIndex < 0)
 			return;		// the texture sits before the register it would need
 
-		// Root parameter 2 is the descriptor table in Core::createRootSignature
+		// Root parameter 2 is the albedo descriptor table in
+		// Core::createRootSignature
 		core->getCommandList()->SetGraphicsRootDescriptorTable(2, core->srvHeap.getGPUHandle(tableIndex));
 	}
 

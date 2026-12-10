@@ -286,21 +286,40 @@ void Core::createRootSignature()
 	rootParameterCBPS.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 	parameters.push_back(rootParameterCBPS);
 
-	// slide 28: a range of textures, t0 to t7, taken from wherever the
-	// descriptor table starts
-	D3D12_DESCRIPTOR_RANGE srvRange = {};
-	srvRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-	srvRange.NumDescriptors = 8;
-	srvRange.BaseShaderRegister = 0;
-	srvRange.RegisterSpace = 0;
-	srvRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+	// Textures: one single descriptor table per material slot, t0 = albedo and
+	// t1 = normal map (slides 28 - 30 use one 8 descriptor range instead).
+	//
+	// One table per slot is used because textures live in a cache: the albedo
+	// and the normal map of a mesh are loaded at different times, so their
+	// descriptors are not next to each other in the heap, and a single range
+	// covering t0 - t7 would not find them.
+	D3D12_DESCRIPTOR_RANGE srvRangeAlbedo = {};
+	srvRangeAlbedo.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+	srvRangeAlbedo.NumDescriptors = 1;
+	srvRangeAlbedo.BaseShaderRegister = 0;		// t0
+	srvRangeAlbedo.RegisterSpace = 0;
+	srvRangeAlbedo.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
 
-	D3D12_ROOT_PARAMETER rootParameterTex = {};
-	rootParameterTex.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-	rootParameterTex.DescriptorTable.NumDescriptorRanges = 1;
-	rootParameterTex.DescriptorTable.pDescriptorRanges = &srvRange;
-	rootParameterTex.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-	parameters.push_back(rootParameterTex);
+	D3D12_ROOT_PARAMETER rootParameterAlbedo = {};
+	rootParameterAlbedo.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+	rootParameterAlbedo.DescriptorTable.NumDescriptorRanges = 1;
+	rootParameterAlbedo.DescriptorTable.pDescriptorRanges = &srvRangeAlbedo;
+	rootParameterAlbedo.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+	parameters.push_back(rootParameterAlbedo);
+
+	D3D12_DESCRIPTOR_RANGE srvRangeNormal = {};
+	srvRangeNormal.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+	srvRangeNormal.NumDescriptors = 1;
+	srvRangeNormal.BaseShaderRegister = 1;		// t1
+	srvRangeNormal.RegisterSpace = 0;
+	srvRangeNormal.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+
+	D3D12_ROOT_PARAMETER rootParameterNormal = {};
+	rootParameterNormal.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+	rootParameterNormal.DescriptorTable.NumDescriptorRanges = 1;
+	rootParameterNormal.DescriptorTable.pDescriptorRanges = &srvRangeNormal;
+	rootParameterNormal.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+	parameters.push_back(rootParameterNormal);
 
 	// slide 29: one static sampler at s0, linear filtering with wrapping
 	D3D12_STATIC_SAMPLER_DESC staticSampler = {};
@@ -545,7 +564,6 @@ Core::~Core()
 	if (adapter) adapter->Release();
 	if (factory) factory->Release();
 }
-
 
 
 

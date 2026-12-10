@@ -211,7 +211,13 @@ public:
 		STATIC_VERTEX v;
 		v.pos = p;
 		v.normal = n;
-		v.tangent = Vec4(0, 0, 0, 1.0f);	// not used yet
+
+		// The generated shapes have no real UV tangents, but normal mapping
+		// needs a tangent basis: any vector perpendicular to the normal will do
+		Vec3 tangent = (fabsf(n.y) < 0.99f) ? Vec3(0, 1, 0).Cross(n) : Vec3(1, 0, 0).Cross(n);
+		tangent = tangent.normalize();
+		v.tangent = Vec4(tangent.x, tangent.y, tangent.z, 1.0f);
+
 		v.tu = tu;
 		v.tv = tv;
 		return v;

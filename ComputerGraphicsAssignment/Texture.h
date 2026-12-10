@@ -52,6 +52,21 @@ public:
 			return false;
 		}
 
+		const bool created = createFromPixels(core, width, height, data);
+
+		stbi_image_free(data);
+
+		return created;
+	}
+
+	// Create a texture straight from RGBA bytes. Used by init() above, and by
+	// code that needs a texture with no file behind it (a flat normal map, for
+	// a material that has no normal map of its own).
+	bool createFromPixels(Core* core, int _width, int _height, const unsigned char* pixels)
+	{
+		width = _width;
+		height = _height;
+
 		// slide 102: allocate the texture in GPU memory
 		D3D12_HEAP_PROPERTIES heapDesc = {};
 		heapDesc.Type = D3D12_HEAP_TYPE_DEFAULT;
@@ -74,13 +89,12 @@ public:
 			D3D12_RESOURCE_STATE_COPY_DEST, NULL, IID_PPV_ARGS(&tex));
 		if (FAILED(hr))
 		{
-			stbi_image_free(data);
 			return false;
 		}
 
 		// slide 103: a texture copy has to respect the GPU's row pitch, which
-		// is 256 byte aligned - so repack the pixels from stb's tightly packed
-		// rows into rows of that pitch
+		// is 256 byte aligned - so repack the pixels from tightly packed rows
+		// into rows of that pitch
 		D3D12_RESOURCE_DESC desc = tex->GetDesc();
 		UINT64 totalSize = 0;
 		D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint = {};
@@ -93,13 +107,11 @@ public:
 
 		for (int y = 0; y < height; y++)
 		{
-			memcpy(&alignedPixels[(size_t)y * rowPitch], &data[(size_t)y * sourcePitch], sourcePitch);
+			memcpy(&alignedPixels[(size_t)y * rowPitch], &pixels[(size_t)y * sourcePitch], sourcePitch);
 		}
 
 		core->uploadResource(tex, &alignedPixels[0], (unsigned int)((size_t)rowPitch * height),
 			D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &footprint);
-
-		stbi_image_free(data);
 
 		// slide 104: create the shader resource view for the texture and store
 		// its position in the SRV heap
