@@ -23,12 +23,23 @@ public:
 	int window_y = 0;
 
 	// input state; the arrays start zeroed so keys[] does not contain garbage
-	bool keys[256] = {};
+	bool keys[256] = {};		// is the key held down right now?
+	bool keyDown[256] = {};		// did the key go down since the last frame?
+
 	int mousex = 0;
 	int mousey = 0;
 	bool mouseButtons[3] = {};
 	int mouseWheel = 0;
 	bool useMouseClip = false;
+
+	// One key press can be shorter than one frame, so keys[] alone loses taps.
+	// keyDown[] latches the press until the game loop has looked at it: call
+	// clearFrameInput() once per frame, after the game has been updated.
+	void clearFrameInput()
+	{
+		for (int i = 0; i < 256; i++)
+			keyDown[i] = false;
+	}
 	
 	void updateMouse(int x, int y);
 

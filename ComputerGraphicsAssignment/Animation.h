@@ -172,14 +172,18 @@ public:
 		if (animation == nullptr)
 			return true;
 
-		if (t > animation->animations[currentAnimation].duration())
-		{
+		auto found = animation->animations.find(currentAnimation);
+
+		if (found == animation->animations.end())
 			return true;
-		}
-		return false;
+
+		return t >= found->second.duration();
 	}
 
-	void update(std::string name, float dt)
+	// loop = true restarts the clip when it reaches the end; loop = false holds
+	// the last frame and leaves animationFinished() true, which is what a one
+	// shot clip (roar, attack, death) needs
+	void update(std::string name, float dt, bool loop = true)
 	{
 		if (animation == nullptr)
 			return;
@@ -194,7 +198,7 @@ public:
 			t = 0;
 		}
 
-		if (animationFinished() == true)
+		if (loop == true && animationFinished() == true)
 		{
 			resetAnimationTime();
 		}

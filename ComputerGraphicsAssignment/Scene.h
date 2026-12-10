@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "Animation.h"
+#include "AnimationController.h"
 #include "ConstantBuffer.h"
 #include "Core.h"
 #include "Math.h"
@@ -13,6 +14,7 @@
 #include "ShaderManager.h"
 #include "Texture.h"
 #include "TextureManager.h"
+#include "Window.h"
 
 // ---------------------------------------------------------------------------
 // Scene
@@ -33,14 +35,26 @@ public:
 	bool init(Core* core, ShaderManager& shaderManager);
 
 	// Update the animation and rebuild the matrices
-	void update(float dt, float width, float height);
+	void update(float dt, Window& win);
 
 	// Fill the constant buffer and record the draw calls for this frame
 	void draw(Core* core);
 
+	// Name of the animation state the character is in, for the window title
+	const std::string& animationState() const { return animatedController.currentStateName(); }
+	float animationSpeedValue() const { return animationSpeed; }
+
 private:
 	// One mesh plus the world matrix and texture it is drawn with
 	void drawMesh(Core* core, GeneralMesh& mesh, const Matrix& world, Texture* texture);
+
+	// True on the frame a key goes down, so one key press fires one event
+	bool keyPressed(Window& win, int key);
+
+	void updateAnimationInput(Window& win, float dt);
+
+	// Builds the states and transitions for the T-rex (slide 86)
+	void initAnimationController();
 
 	PSOManager psos;
 	TextureManager textureManager;
@@ -65,9 +79,12 @@ private:
 	std::vector<GeneralMesh> animatedMeshes;
 	std::vector<Texture*> animatedTextures;
 	Animation animatedAnimation;
-	AnimationInstance animatedInstance;
+	AnimationController animatedController;
 	Shader* animatedVertexShader = nullptr;
 	Matrix animatedWorld;
+
+	// Keyboard state of the previous frame, for edge detection
+	float animationSpeed = 0.0f;
 
 	Shader* meshVertexShader = nullptr;
 	Shader* meshPixelShader = nullptr;
@@ -86,3 +103,7 @@ private:
 	Matrix sphereWorld;
 	Matrix modelWorld;
 };
+
+
+
+

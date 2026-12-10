@@ -1,4 +1,4 @@
-#include "Scene.h"
+﻿#include "Scene.h"
 
 #include <fstream>
 
@@ -256,9 +256,8 @@ bool Scene::init(Core* core, ShaderManager& shaderManager)
 		animatedAnimation.animations.insert({ gemSequence.name, sequence });
 	}
 
-	// the instance is what actually plays an animation (slide 55)
-	animatedInstance.animation = &animatedAnimation;
-
+	// the state machine in front of the animation data (slides 80 - 86)
+	initAnimationController();
 	// textures, from each mesh's material (slide 110 of Geometry)
 	animatedTextures.resize(animatedMeshes.size());
 
@@ -287,8 +286,11 @@ bool Scene::init(Core* core, ShaderManager& shaderManager)
 	return true;
 }
 
-void Scene::update(float dt, float width, float height)
+void Scene::update(float dt, Window& win)
 {
+	const float width = (float)win.width;
+	const float height = (float)win.height;
+
 	time += dt;
 
 	// Camera orbiting the scene (slide 25 of Geometry), framed so that the
@@ -319,9 +321,76 @@ void Scene::update(float dt, float width, float height)
 	// move it in model space, so the translation goes on the left.
 	animatedWorld = Matrix::Translation(Vec3(0.0f, 0.0f, 0.0f)) * Matrix::Scaling(ANIMATED_MODEL_SCALE);
 
-	// slide 68: advance the animation, which fills in the bone matrices used by
-	// the vertex shader
-	animatedInstance.update("Run", dt);
+	// Feed the player's input into the animation state machine, then advance it
+	// (slides 68 and 80 - 86)
+	updateAnimationInput(win, dt);
+
+	animatedController.update(dt);
+}
+
+bool Scene::keyPressed(Window& win, int key)
+{
+	// keyDown[] latches presses for one frame, so a key tap that starts and
+	// ends between two frames is still seen here
+	return win.keyDown[key];
+}
+
+void Scene::updateAnimationInput(Window& win, float dt)
+{
+	// Speed parameter: W walks, shift + W runs, nothing means stand still. This
+	// is what drives the Idle / Walk / Run transitions, exactly like a game
+	// would drive them from the player's velocity.
+	// (Windows reports shift as VK_LSHIFT / VK_RSHIFT, never as VK_SHIFT)
+	const bool running = win.keys[VK_SHIFT] || win.keys[VK_LSHIFT] || win.keys[VK_RSHIFT];
+	animationSpeed = win.keys['W'] ? (running ? 3.0f : 1.0f) : 0.0f;
+
+	animatedController.setFloat("speed", animationSpeed);
+
+
+	// One off actions, on the frame the key goes down
+	if (keyPressed(win, 'R'))
+		animatedController.trigger("roar");
+
+	if (keyPressed(win, 'F'))
+		animatedController.trigger("attack");
+
+	if (keyPressed(win, 'K'))
+		animatedController.trigger("death");
+
+	// Back to idle after dying, so the demo can be replayed
+	if (keyPressed(win, 'L'))
+		animatedController.play("Idle", 0.25f);
+}
+
+void Scene::initAnimationController()
+{
+	animatedController.init(&animatedAnimation);
+
+	// slides 55 and 86: the T-rex model comes with these clips
+	animatedController.addState("Idle", "Idle");
+	animatedController.addState("Walk", "walk");
+	animatedController.addState("Run", "Run");
+	animatedController.addState("Roar", "roar", false);		// one shot
+	animatedController.addState("Attack", "attack", false);
+	animatedController.addState("Death", "death", false);
+
+	// movement states, driven by the speed parameter. Walk is added after Run
+	// so that "speed > 2" is checked first.
+	animatedController.addTransition("Idle", "Run", AnimationCondition::FloatGreater, "speed", 2.0f, 0.2f);
+	animatedController.addTransition("Idle", "Walk", AnimationCondition::FloatGreater, "speed", 0.1f, 0.2f);
+	animatedController.addTransition("Walk", "Run", AnimationCondition::FloatGreater, "speed", 2.0f, 0.2f);
+	animatedController.addTransition("Walk", "Idle", AnimationCondition::FloatLess, "speed", 0.1f, 0.2f);
+	animatedController.addTransition("Run", "Walk", AnimationCondition::FloatLess, "speed", 2.0f, 0.2f);
+	animatedController.addTransition("Run", "Idle", AnimationCondition::FloatLess, "speed", 0.1f, 0.2f);
+
+	// one off actions that can interrupt any state
+	animatedController.addTransition("any", "Roar", AnimationCondition::Trigger, "roar", 0.0f, 0.2f);
+	animatedController.addTransition("any", "Attack", AnimationCondition::Trigger, "attack", 0.0f, 0.15f);
+	animatedController.addTransition("any", "Death", AnimationCondition::Trigger, "death", 0.0f, 0.2f);
+
+	// and back to idle when they have played once
+	animatedController.addTransition("Roar", "Idle", AnimationCondition::AnimationFinished, "", 0.0f, 0.25f);
+	animatedController.addTransition("Attack", "Idle", AnimationCondition::AnimationFinished, "", 0.0f, 0.25f);
 }
 
 void Scene::drawMesh(Core* core, GeneralMesh& mesh, const Matrix& world, Texture* texture)
@@ -369,8 +438,9 @@ void Scene::draw(Core* core)
 		animatedVertexShader->update("animatedMeshBuffer", "W", &animatedWorld);
 		animatedVertexShader->update("animatedMeshBuffer", "VP", &viewProjection);
 
-		// the 256 bone matrices, straight out of the animation instance
-		animatedVertexShader->update("animatedMeshBuffer", "bones", animatedInstance.matrices);
+		// the 256 bone matrices produced by the animation controller, which
+		// blends the outgoing and incoming pose while a transition is blending
+		animatedVertexShader->update("animatedMeshBuffer", "bones", animatedController.boneMatrices());
 		animatedVertexShader->apply(core);
 
 		if (animatedTextures[i] != nullptr)
@@ -381,3 +451,6 @@ void Scene::draw(Core* core)
 		animatedMeshes[i].draw(core);
 	}
 }
+
+
+

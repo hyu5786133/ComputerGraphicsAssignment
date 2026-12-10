@@ -90,6 +90,7 @@ LRESULT CALLBACK Window::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
 	case WM_KEYDOWN:
 	{
 		window -> keys[(unsigned int)wParam] = true;
+		window -> keyDown[(unsigned int)wParam] = true;
 		return 0;
 	}
 	case WM_KEYUP:

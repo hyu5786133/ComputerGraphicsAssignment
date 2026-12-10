@@ -1,5 +1,6 @@
 #include <iostream>
 #include <Windows.h>
+#include <string>
 
 #include "Window.h"
 #include "Core.h"
@@ -28,14 +29,14 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 	if (!scene.init(&core, shaderManager))
 		return 1;
 
-	const float width = static_cast<float>(win.width);
-	const float height = static_cast<float>(win.height);
-
 	Timer timer;
+	float frameTimer = 0.0f;
+	int frameCount = 0;
+	float framesPerSecond = 0.0f;
 
 	while (true)
 	{
-		// Clear, draw the primitive, present (slide 91)
+		// Clear, draw the primitives, present (slide 91)
 		core.beginFrame();
 		win.processMessages();
 		if (win.keys[VK_ESCAPE] == true)
@@ -43,8 +44,31 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 			break;
 		}
 
-		scene.update(timer.dt(), width, height);
+		const float dt = timer.dt();
+
+		scene.update(dt, win);
 		scene.draw(&core);
+
+		// One key press must survive until the game has seen it
+		win.clearFrameInput();
+
+		// Frame rate, for the report's performance section
+		frameTimer += dt;
+		frameCount++;
+
+		if (frameTimer >= 0.5f)
+		{
+			framesPerSecond = frameCount / frameTimer;
+			frameTimer = 0.0f;
+			frameCount = 0;
+		}
+
+		// Show the current animation state in the title bar, so it is obvious
+		// what the state machine is doing (and it is easy to screenshot)
+		const std::string title = "My Window - " + scene.animationState()
+			+ " | speed " + std::to_string((int)scene.animationSpeedValue())
+			+ " | " + std::to_string((int)framesPerSecond) + " fps";
+		SetWindowTextA(win.hwnd, title.c_str());
 
 		core.finishFrame();
 	}
@@ -54,3 +78,7 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 
 	return 0;
 }
+
+
+
+
