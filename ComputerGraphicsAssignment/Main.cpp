@@ -1,4 +1,4 @@
-#include <iostream>
+﻿#include <iostream>
 #include <Windows.h>
 #include <string>
 
@@ -67,7 +67,10 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 		// what the state machine is doing (and it is easy to screenshot)
 		const std::string title = "My Window - " + scene.animationState()
 			+ " | speed " + std::to_string((int)scene.animationSpeedValue())
-			+ " | " + std::to_string((int)framesPerSecond) + " fps";
+			+ " | " + std::to_string((int)framesPerSecond) + " fps"
+			+ " | pos " + std::to_string((int)scene.playerPosition().x)
+			+ "," + std::to_string((int)scene.playerPosition().y)
+			+ "," + std::to_string((int)scene.playerPosition().z);
 		SetWindowTextA(win.hwnd, title.c_str());
 
 		core.finishFrame();
@@ -78,6 +81,7 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 
 	return 0;
 }
+
 
 
 
