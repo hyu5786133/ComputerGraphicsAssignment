@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Windows.h>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -22,13 +23,10 @@
 // ---------------------------------------------------------------------------
 // Scene
 //
-// Everything that is needed to draw: the geometry, the pipeline state that
-// matches it, and the shaders (which own their reflected constant buffers).
-// Main just turns the crank on it once per frame.
-//
-// The level is a forest floor with a handful of trees, a cube, a sphere and an
-// animated T-rex, lit by one directional light and explored with a first person
-// camera that collides with the objects in the level.
+// The level is a forest clearing: a textured floor, a few dozen instanced trees,
+// a cube, a sphere and an animated T-rex, lit by one directional light under a
+// procedural sky, explored with a first person camera that collides with the
+// objects in the level.
 // ---------------------------------------------------------------------------
 
 // A mesh is drawn with an albedo texture and a normal map. Materials that have
@@ -40,65 +38,55 @@ struct MeshMaterial
 	Texture* normalMap = nullptr;
 };
 
-// One model file placed in the level: one or more meshes sharing a transform
-struct ModelInstance
+// One model file, loaded once and drawn N times with instancing
+struct ModelGroup
 {
 	std::vector<GeneralMesh> meshes;
 	std::vector<MeshMaterial> materials;
-	Matrix world;
+	std::vector<Matrix> transforms;		// one world matrix per instance
 };
 
 class Scene
 {
 public:
-	// Compiles the shaders through the manager, reflects their constant
-	// buffers, builds the pipeline states and loads the level
 	bool init(Core* core, ShaderManager& shaderManager);
 
-	// Update the player, the animation and the light, and rebuild the matrices
 	void update(float dt, Window& win);
 
-	// Fill the constant buffers and record the draw calls for this frame
 	void draw(Core* core);
 
-	// Name of the animation state the character is in, for the window title
 	const std::string& animationState() const { return animatedController.currentStateName(); }
 	float animationSpeedValue() const { return animationSpeed; }
 	const Vec3& playerPosition() const { return player.getPosition(); }
+	const Vec3& playerLook() const { return lookDirection; }
 
 private:
-	// One mesh plus the world matrix and material it is drawn with
 	void drawMesh(Core* core, GeneralMesh& mesh, const Matrix& world, const MeshMaterial& material);
 
-	// Loads a model file and adds it to the level, plus a collision box
-	bool loadModel(Core* core, const std::string& filename, const Matrix& world,
-		float collisionRadiusScale = 1.0f);
+	// Loads a model file once and draws it at every one of the transforms
+	// (instancing), adding a collision box for each instance
+	bool loadModelGroup(Core* core, const std::string& filename,
+		const std::vector<Matrix>& transforms, float collisionRadiusScale = 1.0f);
 
-	// True on the frame a key goes down, so one key press fires one event
 	bool keyPressed(Window& win, int key);
-
 	void updateAnimationInput(Window& win, float dt);
-
-	// Builds the states and transitions for the T-rex (slide 86)
 	void initAnimationController();
 
-	// Uploads the lighting values to the pixel shader's constant buffer
-	void updateLighting(Core* core);
+	// Uploads the lighting values to a pixel shader's constant buffer
+	void updateLighting(Core* core, Shader* pixelShader);
+
+	void drawSky(Core* core);
 
 	PSOManager psos;
 	TextureManager textureManager;
 
-	// A 1x1 flat normal map (128, 128, 255) for materials without one
-	Texture flatNormalMap;
+	Texture flatNormalMap;		// 1x1 (128, 128, 255)
 
-	// Level geometry
+	// --- floor and shapes ---------------------------------------------
 	GeneralMesh plane;
 	MeshMaterial planeMaterial;
+	Matrix planeWorld;
 
-	std::vector<ModelInstance> models;		// trees, stumps, plants
-	CollisionWorld collisionWorld;
-
-	// Simple shapes used as obstacles
 	GeneralMesh cube;
 	GeneralMesh sphere;
 	MeshMaterial cubeMaterial;
@@ -106,32 +94,38 @@ private:
 	Matrix cubeWorld;
 	Matrix sphereWorld;
 
-	// --- animated model (Animation slides 58 - 68) ---------------------
+	// --- sky ------------------------------------------------------------
+	GeneralMesh skyCube;
+	Shader* skyVertexShader = nullptr;
+	Shader* skyPixelShader = nullptr;
+
+	// --- instanced level geometry ---------------------------------------
+	std::vector<std::unique_ptr<ModelGroup>> modelGroups;
+	CollisionWorld collisionWorld;
+
+	Shader* meshVertexShader = nullptr;
+	Shader* meshPixelShader = nullptr;
+	Shader* instancedVertexShader = nullptr;
+
+	// --- animated model --------------------------------------------------
 	std::vector<GeneralMesh> animatedMeshes;
 	std::vector<MeshMaterial> animatedMaterials;
 	Animation animatedAnimation;
 	AnimationController animatedController;
 	Shader* animatedVertexShader = nullptr;
 	Matrix animatedWorld;
-
 	float animationSpeed = 0.0f;
 
-	Shader* meshVertexShader = nullptr;
-	Shader* meshPixelShader = nullptr;
-
-	// --- player -------------------------------------------------------
+	// --- player -----------------------------------------------------------
 	Player player;
+	Vec3 lookDirection = Vec3(0, 0, 1);
 
 	float time = 0.0f;
 
-	// Matrices for the mesh shader. Our convention is column vector, so
-	// viewProjection = projection * view means "view first, then project".
 	Vec3 cameraPosition;
 	Matrix view;
 	Matrix projection;
 	Matrix viewProjection;
-
-	Matrix planeWorld;
 
 	// Lighting, in the pixel shader's constant buffer
 	Vec4 lightDirection;

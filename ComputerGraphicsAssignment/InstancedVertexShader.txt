@@ -1,0 +1,54 @@
+// Instanced vertex shader (Game Graphics slides 18 - 24).
+//
+// The same geometry is drawn many times in one draw call: every instance gets
+// its own world matrix, and SV_InstanceID picks the right one out of the
+// constant buffer. That is what turns one tree model into a forest.
+//
+// The matrices are uploaded exactly like the non instanced W matrix, so
+// mul(row_vector, matrix) means the same thing here as it does everywhere else
+// in this project.
+//
+// The pixel shader is the normal mesh one, from MeshShader.txt.
+
+cbuffer staticMeshBuffer : register(b0)
+{
+	float4x4 W;					// unused here (kept so the layout matches)
+	float4x4 VP;
+	float4x4 instances[64];		// one world matrix per instance
+};
+
+struct VS_INPUT
+{
+	float4 Pos : POSITION;
+	float3 Normal : NORMAL;
+	float4 Tangent : TANGENT;
+	float2 TexCoords : TEXCOORD;
+};
+
+struct PS_INPUT
+{
+	float4 Pos : SV_POSITION;
+	float3 Normal : NORMAL;
+	float3 Tangent : TANGENT;
+	float2 TexCoords : TEXCOORD;
+	float3 WorldPos : WORLDPOS;
+};
+
+PS_INPUT VS(VS_INPUT input, uint instanceId : SV_InstanceID)
+{
+	PS_INPUT output;
+
+	// this instance's model to world matrix
+	float4x4 instanceWorld = instances[instanceId];
+
+	float4 world = mul(input.Pos, instanceWorld);
+
+	output.Pos = mul(world, VP);
+	output.WorldPos = world.xyz;
+
+	output.Normal = mul(input.Normal, (float3x3)instanceWorld);
+	output.Tangent = mul(input.Tangent.xyz, (float3x3)instanceWorld);
+
+	output.TexCoords = input.TexCoords;
+	return output;
+}

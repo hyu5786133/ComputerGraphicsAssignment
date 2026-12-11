@@ -1,0 +1,70 @@
+// Sky shader (Game Graphics slides 90 - 96).
+//
+// The sky is a large cube drawn around the camera with depth testing turned
+// off, so every other object draws over it. The colour is computed from the
+// direction of the pixel instead of being sampled from a texture: a gradient
+// from the horizon to the zenith, plus a glow around the sun.
+//
+// The constant buffers are the same blocks the mesh shader uses (same names and
+// layout), so the same update calls work for them.
+
+cbuffer staticMeshBuffer : register(b0)
+{
+	float4x4 W;
+	float4x4 VP;
+};
+
+cbuffer lightingBuffer : register(b0)
+{
+	float4 lightDirection;  // xyz: direction towards the sun
+	float4 lightColour;     // rgb: light colour, a: intensity
+	float4 cameraPosition;  // xyz: camera, w: ambient
+};
+
+struct VS_INPUT
+{
+	float4 Pos : POSITION;
+	float3 Normal : NORMAL;
+	float4 Tangent : TANGENT;
+	float2 TexCoords : TEXCOORD;
+};
+
+struct PS_INPUT
+{
+	float4 Pos : SV_POSITION;
+	float3 WorldPos : WORLDPOS;
+};
+
+PS_INPUT VS(VS_INPUT input)
+{
+	PS_INPUT output;
+
+	// The sky cube is positioned on the camera each frame, so the world
+	// position of a pixel is also the direction it is in
+	float4 world = mul(input.Pos, W);
+	output.Pos = mul(world, VP);
+	output.WorldPos = world.xyz;
+
+	return output;
+}
+
+float4 PS(PS_INPUT input) : SV_Target0
+{
+	float3 direction = normalize(input.WorldPos - cameraPosition.xyz);
+
+	// horizon -> zenith gradient
+	float up = saturate(direction.y);
+	float3 horizonColour = float3(0.72, 0.84, 0.95);
+	float3 zenithColour = float3(0.16, 0.38, 0.75);
+	float3 colour = lerp(horizonColour, zenithColour, pow(up, 0.65));
+
+	// a soft glow around the sun, so the light direction is visible in the sky
+	float3 sunDirection = normalize(lightDirection.xyz);
+	float sunAmount = saturate(dot(direction, sunDirection));
+	float3 sun = lightColour.rgb * pow(sunAmount, 64.0) * 2.5;
+	float3 halo = lightColour.rgb * pow(sunAmount, 8.0) * 0.35;
+
+	colour += sun + halo;
+
+	return float4(colour, 1.0);
+}

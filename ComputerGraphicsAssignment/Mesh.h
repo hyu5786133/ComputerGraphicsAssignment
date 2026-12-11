@@ -328,4 +328,16 @@ public:
 		commandList->IASetIndexBuffer(&ibView);
 		commandList->DrawIndexedInstanced(numMeshIndices, 1, 0, 0, 0);
 	}
+
+	// Draw the same geometry once per instance in one call (Game Graphics
+	// slides 18 - 24). The vertex shader reads each instance's world matrix
+	// from a structured buffer using SV_InstanceID.
+	void drawInstanced(Core* core, unsigned int instanceCount)
+	{
+		ID3D12GraphicsCommandList4* commandList = core->getCommandList();
+		commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+		commandList->IASetVertexBuffers(0, 1, &vbView);
+		commandList->IASetIndexBuffer(&ibView);
+		commandList->DrawIndexedInstanced(numMeshIndices, instanceCount, 0, 0, 0);
+	}
 };

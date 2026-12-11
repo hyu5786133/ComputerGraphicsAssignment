@@ -15,29 +15,22 @@ static const Vec3 TREX_POSITION(0.0f, 0.0f, 0.0f);
 // the GPU Drawing lecture).
 static const unsigned int MAX_DRAW_CALLS = 1024;
 
-// The plane from slide 22 is 30 x 30 world units. Scaling it through the world
-// matrix gives a 45 x 45 floor, which is a small forest clearing.
-static const float PLANE_SCALE = 45.0f / 30.0f;
+// The plane from slide 22 is 30 x 30 world units, scaled to a 60 x 60 clearing
+static const float PLANE_SCALE = 60.0f / 30.0f;
+
+// The sky cube is centred on the camera and drawn with depth off, so its size
+// only has to be big enough to cover the far plane
+static const float SKY_SIZE = 200.0f;
 
 // The T-rex is about 300 x 580 x 1295 units, so 0.008 makes it 2.4 x 4.6 x 10.4
 // world units: it stands on the floor and fits on it lengthways.
 static const float ANIMATED_MODEL_SCALE = 0.008f;
 
-// The animated shader carries all 256 bone matrices (16KB), so its constant
-// buffer ring only needs to be deep enough to cover the frames in flight
 static const unsigned int ANIMATION_MAX_DRAW_CALLS = 64;
 
-// The trees are authored in centimetres (they are 2 - 10 metres tall), so
-// 0.01 brings them into the same units as the player, who is 1.8 tall
-static const float TREE_SCALE = 0.01f;
-
-// GEMStaticVertex and STATIC_VERTEX both hold position, normal, tangent, u, v
-// as plain floats, so they are the same 48 bytes and the model data can be
-// memcpy'd straight into a vertex buffer (slide 113 of Geometry).
 static_assert(sizeof(STATIC_VERTEX) == sizeof(GEMLoader::GEMStaticVertex),
 	"STATIC_VERTEX must match the layout of GEMStaticVertex");
 
-// Load a texture through the manager, complaining if the file is not there
 static Texture* loadTexture(Core* core, TextureManager& textureManager, const std::string& filename)
 {
 	Texture* texture = textureManager.get(core, filename);
@@ -52,9 +45,6 @@ static Texture* loadTexture(Core* core, TextureManager& textureManager, const st
 	return texture;
 }
 
-// Build a material out of a GEM material description: "albedo" and "nh" hold
-// the file names (slide 110 of Geometry). Anything missing falls back to the
-// flat normal map.
 static MeshMaterial loadMaterial(Core* core, TextureManager& textureManager,
 	GEMLoader::GEMMaterial& gemMaterial, Texture* flatNormalMap)
 {
@@ -74,32 +64,60 @@ static MeshMaterial loadMaterial(Core* core, TextureManager& textureManager,
 	return material;
 }
 
+// A tiny deterministic "random" generator, so the forest layout is the same
+// every run (a level that moves every time you start is very confusing)
+class LayoutRandom
+{
+public:
+	explicit LayoutRandom(unsigned int seed) : state(seed) {}
+
+	float next()
+	{
+		state = state * 1664525u + 1013904223u;
+		return (float)((state >> 8) & 0xFFFF) / 65535.0f;
+	}
+
+	float range(float low, float high)
+	{
+		return low + (high - low) * next();
+	}
+
+private:
+	unsigned int state;
+};
+
 bool Scene::init(Core* core, ShaderManager& shaderManager)
 {
-	// The mesh shader has a vertex shader and a pixel shader in one file
-	// (slides 17 - 20 of Geometry)
+	// --- shaders ---------------------------------------------------------
 	meshVertexShader = shaderManager.get("meshVS", "MeshShader.txt", "VS", "vs_5_0");
 	meshPixelShader = shaderManager.get("meshPS", "MeshShader.txt", "PS", "ps_5_0");
+	instancedVertexShader = shaderManager.get("instancedVS", "InstancedVertexShader.txt", "VS", "vs_5_0");
+	skyVertexShader = shaderManager.get("skyVS", "SkyShader.txt", "VS", "vs_5_0");
+	skyPixelShader = shaderManager.get("skyPS", "SkyShader.txt", "PS", "ps_5_0");
 
-	if (meshVertexShader == nullptr || meshPixelShader == nullptr)
+	if (meshVertexShader == nullptr || meshPixelShader == nullptr
+		|| instancedVertexShader == nullptr || skyVertexShader == nullptr || skyPixelShader == nullptr)
 		return false;
 
-	// Inspect the compiled shaders and build a constant buffer for each
-	// cbuffer they declare, and remember which register each texture is on
-	// (slides 106, 115 - 117)
 	if (!meshVertexShader->reflect(core, MAX_DRAW_CALLS, false, true))
 		return false;
 	if (!meshPixelShader->reflect(core, MAX_DRAW_CALLS, true, true))
 		return false;
+	if (!instancedVertexShader->reflect(core, MAX_DRAW_CALLS, false, true))
+		return false;
+	if (!skyVertexShader->reflect(core, MAX_DRAW_CALLS, false, true))
+		return false;
+	if (!skyPixelShader->reflect(core, MAX_DRAW_CALLS, true, true))
+		return false;
 
-	// A 1x1 flat normal map, so every material can be sampled
+	// --- 1x1 flat normal map ---------------------------------------------
 	{
 		const unsigned char flatNormalPixels[4] = { 128, 128, 255, 255 };
 		if (!flatNormalMap.createFromPixels(core, 1, 1, flatNormalPixels))
 			return false;
 	}
 
-	// --- floor (slides 21 - 22 of Geometry) ----------------------------
+	// --- floor ------------------------------------------------------------
 	{
 		std::vector<STATIC_VERTEX> vertices;
 		vertices.push_back(GeneralMesh::addVertex(Vec3(-15, 0, -15), Vec3(0, 1, 0), 0, 0));
@@ -107,18 +125,22 @@ bool Scene::init(Core* core, ShaderManager& shaderManager)
 		vertices.push_back(GeneralMesh::addVertex(Vec3(-15, 0, 15), Vec3(0, 1, 0), 0, 1));
 		vertices.push_back(GeneralMesh::addVertex(Vec3(15, 0, 15), Vec3(0, 1, 0), 1, 1));
 
-		// two triangles: (2,1,0) and (1,2,3)
 		std::vector<unsigned int> indices = { 2, 1, 0, 1, 2, 3 };
 		plane.init(core, vertices, indices);
+
+		// the sky uses the same cube geometry as the light box below
+		vertices.clear();
+		indices.clear();
+		GeneralMesh::createCube(vertices, indices);
+		skyCube.init(core, vertices, indices);
 	}
 
 	planeMaterial.albedo = loadTexture(core, textureManager, "Models/Textures/bark08_ALB.png");
 	planeMaterial.normalMap = loadTexture(core, textureManager, "Models/Textures/bark08_NH.png");
 
-	if (planeMaterial.albedo == nullptr)
-		return false;
+	planeWorld = Matrix::Scaling(PLANE_SCALE);
 
-	// --- simple obstacles ----------------------------------------------
+	// --- simple shapes ------------------------------------------------------
 	{
 		std::vector<STATIC_VERTEX> vertices;
 		std::vector<unsigned int> indices;
@@ -137,45 +159,76 @@ bool Scene::init(Core* core, ShaderManager& shaderManager)
 	sphereMaterial.albedo = loadTexture(core, textureManager, "Models/Textures/plant05_ALB.png");
 	sphereMaterial.normalMap = loadTexture(core, textureManager, "Models/Textures/plant05_NH.png");
 
-	// --- the forest ----------------------------------------------------
-	// Trees, stumps and plants, each placed with its own transform. Their
-	// trunks are what the player collides with.
-	struct TreePlacement
+	collisionWorld.addBox(AABB::fromCentreAndHalfExtents(CUBE_POSITION, Vec3(1.0f, 1.0f, 1.0f)));
+	collisionWorld.addBox(AABB::fromCentreAndHalfExtents(SPHERE_POSITION, Vec3(1.0f, 1.0f, 1.0f)));
+
+	// --- the forest, with instancing ---------------------------------------
+	// Each tree model is loaded once and then placed many times: one draw call
+	// per mesh draws every copy of that tree (Game Graphics slides 18 - 24).
+	struct TreeType
 	{
 		const char* filename;
-		Vec3 position;
+		unsigned int count;
 		float scale;
-		float rotation;
+		float radiusMin;
+		float radiusMax;
 	};
 
-	const TreePlacement treePlacements[] = {
-		{ "Models/oak.gem",       Vec3(-9.0f, 0.0f,  2.0f), 0.014f,  0.4f },
-		{ "Models/pine1.gem",     Vec3( 8.0f, 0.0f, -6.0f), 0.014f,  1.1f },
-		{ "Models/birch.gem",     Vec3(-6.0f, 0.0f, 10.0f), 0.014f, -0.7f },
-		{ "Models/bamboo.gem",    Vec3( 4.0f, 0.0f,  8.0f), 0.018f,  2.0f },
-		{ "Models/curlypalm.gem", Vec3(11.0f, 0.0f,  4.0f), 0.020f, -1.2f },
-		{ "Models/stump.gem",     Vec3(-4.0f, 0.0f,  6.0f), 0.020f,  0.9f },
-		{ "Models/banana1.gem",   Vec3( 9.0f, 0.0f, -2.0f), 0.020f,  0.2f },
-		{ "Models/juniper.gem",   Vec3(-12.0f, 0.0f, -6.0f), 0.014f,  1.6f },
+	const TreeType treeTypes[] = {
+		{ "Models/oak.gem",   8, 0.014f, 10.0f, 26.0f },
+		{ "Models/pine1.gem", 8, 0.014f, 10.0f, 28.0f },
+		{ "Models/birch.gem", 6, 0.014f, 12.0f, 26.0f },
+		{ "Models/bamboo.gem", 8, 0.018f,  5.0f, 14.0f },
 	};
 
-	for (const TreePlacement& placement : treePlacements)
+	LayoutRandom random(1234);
+
+	for (const TreeType& treeType : treeTypes)
 	{
-		const Matrix world = Matrix::Translation(placement.position)
-			* Matrix::RotationY(placement.rotation)
-			* Matrix::Scaling(placement.scale);
+		std::vector<Matrix> transforms;
 
-		if (!loadModel(core, placement.filename, world, 0.25f))
+		for (unsigned int i = 0; i < treeType.count; i++)
+		{
+			// spread the trees around the clearing, keeping a gap where the
+			// player starts and where the T-rex is
+			const float angle = random.range(0.0f, TWO_PI);
+			const float radius = random.range(treeType.radiusMin, treeType.radiusMax);
+
+			const Vec3 position(cosf(angle) * radius, 0.0f, sinf(angle) * radius);
+
+			if (position.Length() < 8.0f)
+				continue;		// keep the middle of the clearing free
+
+			const float scale = treeType.scale * random.range(0.85f, 1.15f);
+			const float rotation = random.range(0.0f, TWO_PI);
+
+			transforms.push_back(Matrix::Translation(position)
+				* Matrix::RotationY(rotation)
+				* Matrix::Scaling(scale));
+		}
+
+		if (!loadModelGroup(core, treeType.filename, transforms, 0.3f))
 			return false;
 	}
 
-	// --- animated model (Animation slides 58 - 68) ---------------------
+	// a few stumps and plants close to the middle
+	{
+		std::vector<Matrix> stumps = {
+			Matrix::Translation(Vec3(-4.0f, 0.0f, 6.0f)) * Matrix::Scaling(0.02f),
+			Matrix::Translation(Vec3(6.0f, 0.0f, -4.0f)) * Matrix::RotationY(1.0f) * Matrix::Scaling(0.018f),
+			Matrix::Translation(Vec3(-7.0f, 0.0f, -3.0f)) * Matrix::RotationY(2.0f) * Matrix::Scaling(0.02f),
+		};
+
+		if (!loadModelGroup(core, "Models/stump.gem", stumps, 1.0f))
+			return false;
+	}
+
+	// --- animated model -----------------------------------------------------
 	animatedVertexShader = shaderManager.get("animatedVS", "AnimatedVertexShader.txt", "VS", "vs_5_0");
 
 	if (animatedVertexShader == nullptr)
 		return false;
 
-	// The bones are in the vertex shader's constant buffer (slide 67)
 	if (!animatedVertexShader->reflect(core, ANIMATION_MAX_DRAW_CALLS, false, true))
 		return false;
 
@@ -261,38 +314,32 @@ bool Scene::init(Core* core, ShaderManager& shaderManager)
 		animatedAnimation.animations.insert({ gemSequence.name, sequence });
 	}
 
-	// the state machine in front of the animation data (slides 80 - 86)
 	initAnimationController();
 
-	// --- pipeline states ------------------------------------------------
-	psos.createPSO(core, "Mesh", meshVertexShader->blob, meshPixelShader->blob, plane.inputLayoutDesc);
-
-	// The animated mesh has a different vertex layout (bone ids and weights) and
-	// its own vertex shader; the pixel shader is shared with the static mesh
-	psos.createPSO(core, "Animated", animatedVertexShader->blob, meshPixelShader->blob,
-		animatedMeshes[0].inputLayoutDesc);
-
-	// --- light ----------------------------------------------------------
-	lightDirection = Vec4(0.35f, 0.80f, 0.45f, 0.0f);
-	lightColour = Vec4(1.0f, 0.96f, 0.88f, 1.0f);		// slightly warm white
-
-	// --- player ---------------------------------------------------------
-	player.init(Vec3(0.0f, 0.0f, -12.0f), 0.0f);
-
-	// --- collision boxes for the fixed obstacles -------------------------
-	collisionWorld.addBox(AABB::fromCentreAndHalfExtents(CUBE_POSITION, Vec3(1.0f, 1.0f, 1.0f)));
-	collisionWorld.addBox(AABB::fromCentreAndHalfExtents(SPHERE_POSITION, Vec3(1.0f, 1.0f, 1.0f)));
-
-	// the T-rex is long, so its box follows its body (and is a little narrower
-	// than the visual model so the tail does not block the level)
+	// the T-rex blocks the player too
 	collisionWorld.addBox(AABB::fromCentreAndHalfExtents(
 		TREX_POSITION + Vec3(0.0f, 2.3f, 0.0f), Vec3(0.9f, 2.3f, 5.0f)));
+
+	// --- pipeline states -----------------------------------------------------
+	psos.createPSO(core, "Mesh", meshVertexShader->blob, meshPixelShader->blob, plane.inputLayoutDesc);
+	psos.createPSO(core, "Instanced", instancedVertexShader->blob, meshPixelShader->blob, plane.inputLayoutDesc);
+	psos.createPSO(core, "Animated", animatedVertexShader->blob, meshPixelShader->blob,
+		animatedMeshes[0].inputLayoutDesc);
+	// the sky is drawn first with depth off, so the level always draws over it
+	psos.createPSO(core, "Sky", skyVertexShader->blob, skyPixelShader->blob, plane.inputLayoutDesc, false);
+
+	// --- light ----------------------------------------------------------------
+	lightDirection = Vec4(0.35f, 0.80f, 0.45f, 0.0f);
+	lightColour = Vec4(1.0f, 0.96f, 0.88f, 1.0f);
+
+	// --- player ----------------------------------------------------------------
+	player.init(Vec3(0.0f, 0.0f, -12.0f), 0.0f);
 
 	return true;
 }
 
-bool Scene::loadModel(Core* core, const std::string& filename, const Matrix& world,
-	float collisionRadiusScale)
+bool Scene::loadModelGroup(Core* core, const std::string& filename,
+	const std::vector<Matrix>& transforms, float collisionRadiusScale)
 {
 	std::ifstream test(filename, std::ios::binary);
 	if (!test.good())
@@ -310,10 +357,9 @@ bool Scene::loadModel(Core* core, const std::string& filename, const Matrix& wor
 	if (gemMeshes.empty())
 		return false;
 
-	ModelInstance instance;
-	instance.world = world;
+	auto group = std::make_unique<ModelGroup>();
 
-	// Bounding box of the whole model, in the model's own space
+	// Bounding box of the model in its own space (used for collision)
 	Vec3 modelMin(1e30f, 1e30f, 1e30f);
 	Vec3 modelMax(-1e30f, -1e30f, -1e30f);
 
@@ -333,10 +379,10 @@ bool Scene::loadModel(Core* core, const std::string& filename, const Matrix& wor
 			modelMax = Vec3(std::max(modelMax.x, v.pos.x), std::max(modelMax.y, v.pos.y), std::max(modelMax.z, v.pos.z));
 		}
 
-		instance.materials.push_back(loadMaterial(core, textureManager, gemMeshes[i].material, &flatNormalMap));
+		group->materials.push_back(loadMaterial(core, textureManager, gemMeshes[i].material, &flatNormalMap));
 	}
 
-	instance.meshes.resize(gemMeshes.size());
+	group->meshes.resize(gemMeshes.size());
 
 	for (size_t i = 0; i < gemMeshes.size(); i++)
 	{
@@ -348,20 +394,22 @@ bool Scene::loadModel(Core* core, const std::string& filename, const Matrix& wor
 				meshVertices.size() * sizeof(STATIC_VERTEX));
 		}
 
-		instance.meshes[i].init(core, meshVertices, gemMeshes[i].indices);
+		group->meshes[i].init(core, meshVertices, gemMeshes[i].indices);
 	}
 
-	// Transform the model bounds into world space and add a collision box.
-	// The box is shrunk towards the trunk (collisionRadiusScale), so the player
-	// can walk under the canopy but not through the tree.
-	{
-		const Vec3 corners[8] = {
-			Vec3(modelMin.x, modelMin.y, modelMin.z), Vec3(modelMax.x, modelMin.y, modelMin.z),
-			Vec3(modelMin.x, modelMax.y, modelMin.z), Vec3(modelMax.x, modelMax.y, modelMin.z),
-			Vec3(modelMin.x, modelMin.y, modelMax.z), Vec3(modelMax.x, modelMin.y, modelMax.z),
-			Vec3(modelMin.x, modelMax.y, modelMax.z), Vec3(modelMax.x, modelMax.y, modelMax.z),
-		};
+	// the transforms are uploaded to the shader's constant buffer when drawn
+	group->transforms = transforms;
 
+	// collision box for every instance, shrunk towards the trunk
+	const Vec3 corners[8] = {
+		Vec3(modelMin.x, modelMin.y, modelMin.z), Vec3(modelMax.x, modelMin.y, modelMin.z),
+		Vec3(modelMin.x, modelMax.y, modelMin.z), Vec3(modelMax.x, modelMax.y, modelMin.z),
+		Vec3(modelMin.x, modelMin.y, modelMax.z), Vec3(modelMax.x, modelMin.y, modelMax.z),
+		Vec3(modelMin.x, modelMax.y, modelMax.z), Vec3(modelMax.x, modelMax.y, modelMax.z),
+	};
+
+	for (const Matrix& world : transforms)
+	{
 		Vec3 worldMin(1e30f, 1e30f, 1e30f);
 		Vec3 worldMax(-1e30f, -1e30f, -1e30f);
 
@@ -374,15 +422,14 @@ bool Scene::loadModel(Core* core, const std::string& filename, const Matrix& wor
 
 		const Vec3 centre = (worldMin + worldMax) * 0.5f;
 		const Vec3 size = worldMax - worldMin;
-		const Vec3 halfExtents(
+
+		collisionWorld.addBox(AABB::fromCentreAndHalfExtents(centre, Vec3(
 			size.x * 0.5f * collisionRadiusScale,
 			size.y * 0.5f,
-			size.z * 0.5f * collisionRadiusScale);
-
-		collisionWorld.addBox(AABB::fromCentreAndHalfExtents(centre, halfExtents));
+			size.z * 0.5f * collisionRadiusScale)));
 	}
 
-	models.push_back(std::move(instance));
+	modelGroups.push_back(std::move(group));
 
 	return true;
 }
@@ -394,66 +441,57 @@ void Scene::update(float dt, Window& win)
 
 	time += dt;
 
-	// --- player ---------------------------------------------------------
+	// --- player -------------------------------------------------------------
 	player.update(win, dt, collisionWorld);
 
 	cameraPosition = player.eyePosition();
+	lookDirection = player.forward();
 	view = player.viewMatrix();
 
-	projection = Matrix::Perspective(45.0f, width / height, 0.1f, 200.0f);
+	projection = Matrix::Perspective(45.0f, width / height, 0.1f, 400.0f);
 
-	// Column vector convention: A * B applies B first
 	viewProjection = projection * view;
 
-	// --- world transforms -----------------------------------------------
-	planeWorld = Matrix::Scaling(PLANE_SCALE);
-
+	// --- world transforms -----------------------------------------------------
 	cubeWorld = Matrix::Translation(CUBE_POSITION) * Matrix::RotationY(time * 0.8f);
 	sphereWorld = Matrix::Translation(SPHERE_POSITION);
-
-	// The T-rex stands in the middle of the clearing
 	animatedWorld = Matrix::Translation(TREX_POSITION) * Matrix::Scaling(ANIMATED_MODEL_SCALE);
 
-	// --- light ------------------------------------------------------------
+	// --- light ------------------------------------------------------------------
 	Vec3 lightDir(0.35f, 0.85f, 0.45f);
 	const float lightLength = sqrtf(lightDir.x * lightDir.x + lightDir.y * lightDir.y + lightDir.z * lightDir.z);
 	lightDirection = Vec4(lightDir.x / lightLength, lightDir.y / lightLength, lightDir.z / lightLength, 0.0f);
 
-	// w carries the ambient strength
 	lightCamera = Vec4(cameraPosition.x, cameraPosition.y, cameraPosition.z, 0.25f);
 
-	// --- animation --------------------------------------------------------
+	// --- animation ----------------------------------------------------------------
 	updateAnimationInput(win, dt);
-
 	animatedController.update(dt);
 }
 
-void Scene::updateLighting(Core* core)
+void Scene::updateLighting(Core* core, Shader* pixelShader)
 {
-	// The pixel shader's own constant buffer (root parameter 1)
-	meshPixelShader->update("lightingBuffer", "lightDirection", &lightDirection);
-	meshPixelShader->update("lightingBuffer", "lightColour", &lightColour);
-	meshPixelShader->update("lightingBuffer", "cameraPosition", &lightCamera);
-	meshPixelShader->apply(core);
+	if (pixelShader == nullptr)
+		return;
+
+	pixelShader->update("lightingBuffer", "lightDirection", &lightDirection);
+	pixelShader->update("lightingBuffer", "lightColour", &lightColour);
+	pixelShader->update("lightingBuffer", "cameraPosition", &lightCamera);
+	pixelShader->apply(core);
 }
 
 bool Scene::keyPressed(Window& win, int key)
 {
-	// keyDown[] latches presses for one frame, so a key tap that starts and
-	// ends between two frames is still seen here
 	return win.keyDown[key];
 }
 
 void Scene::updateAnimationInput(Window& win, float dt)
 {
-	// The T-rex walks or runs with the player's speed, so pressing W makes the
-	// player move and the dinosaur run.
 	const bool running = win.keys[VK_SHIFT] || win.keys[VK_LSHIFT] || win.keys[VK_RSHIFT];
 	animationSpeed = win.keys['W'] ? (running ? 3.0f : 1.0f) : 0.0f;
 
 	animatedController.setFloat("speed", animationSpeed);
 
-	// One off actions, on the frame the key goes down
 	if (keyPressed(win, 'R'))
 		animatedController.trigger("roar");
 
@@ -493,16 +531,26 @@ void Scene::initAnimationController()
 	animatedController.addTransition("Attack", "Idle", AnimationCondition::AnimationFinished, "", 0.0f, 0.25f);
 }
 
+void Scene::drawSky(Core* core)
+{
+	// The cube follows the camera, so it always surrounds the player
+	const Matrix skyWorld = Matrix::Translation(cameraPosition) * Matrix::Scaling(SKY_SIZE);
+
+	skyVertexShader->update("staticMeshBuffer", "W", &skyWorld);
+	skyVertexShader->update("staticMeshBuffer", "VP", &viewProjection);
+	skyVertexShader->apply(core);
+
+	updateLighting(core, skyPixelShader);
+
+	skyCube.draw(core);
+}
+
 void Scene::drawMesh(Core* core, GeneralMesh& mesh, const Matrix& world, const MeshMaterial& material)
 {
-	// Every mesh gets its own constant buffer slot: update() writes the block
-	// of the current draw call, apply() binds it and moves the ring on
-	// (slide 39 of Geometry, slides 121 - 123 of GPU Drawing)
 	meshVertexShader->update("staticMeshBuffer", "W", &world);
 	meshVertexShader->update("staticMeshBuffer", "VP", &viewProjection);
 	meshVertexShader->apply(core);
 
-	// Material textures: albedo in table 2 (t0), normal map in table 3 (t1)
 	meshPixelShader->bindTexture(core, 2, material.albedo == nullptr ? -1 : material.albedo->heapOffset);
 	meshPixelShader->bindTexture(core, 3, material.normalMap == nullptr ? -1 : material.normalMap->heapOffset);
 
@@ -511,38 +559,53 @@ void Scene::drawMesh(Core* core, GeneralMesh& mesh, const Matrix& world, const M
 
 void Scene::draw(Core* core)
 {
-	// Viewport, scissor rect, root signature and the SRV heap (slides 31, 71)
 	core->beginRenderPass();
 
-	// Lighting for every mesh this frame (one slot in the ring buffer)
-	updateLighting(core);
+	// --- sky first, with depth off ------------------------------------------
+	psos.bind(core, "Sky");
+	drawSky(core);
 
+	// --- the lit level ---------------------------------------------------------
 	psos.bind(core, "Mesh");
+	updateLighting(core, meshPixelShader);
 
 	drawMesh(core, plane, planeWorld, planeMaterial);
-
-	// the level: trees, stumps and plants
-	for (ModelInstance& model : models)
-	{
-		for (size_t i = 0; i < model.meshes.size(); i++)
-		{
-			drawMesh(core, model.meshes[i], model.world, model.materials[i]);
-		}
-	}
-
 	drawMesh(core, cube, cubeWorld, cubeMaterial);
 	drawMesh(core, sphere, sphereWorld, sphereMaterial);
 
-	// --- animated model (Animation slide 68) ---------------------------
+	// --- instanced trees (one draw call per mesh, all copies at once) ----------
+	psos.bind(core, "Instanced");
+
+	for (std::unique_ptr<ModelGroup>& group : modelGroups)
+	{
+		if (group->transforms.empty())
+			continue;
+
+		for (size_t i = 0; i < group->meshes.size(); i++)
+		{
+			// Per instance world matrices and VP travel in the instanced
+			// shader's constant buffer, so one draw call covers every copy of
+			// this mesh (Game Graphics slides 20 - 24)
+			instancedVertexShader->update("staticMeshBuffer", "VP", &viewProjection);
+			instancedVertexShader->update("staticMeshBuffer", "instances", &group->transforms[0]);
+			instancedVertexShader->apply(core);
+
+			meshPixelShader->bindTexture(core, 2,
+				group->materials[i].albedo == nullptr ? -1 : group->materials[i].albedo->heapOffset);
+			meshPixelShader->bindTexture(core, 3,
+				group->materials[i].normalMap == nullptr ? -1 : group->materials[i].normalMap->heapOffset);
+
+			group->meshes[i].drawInstanced(core, (unsigned int)group->transforms.size());
+		}
+	}
+
+	// --- animated model ----------------------------------------------------------
 	psos.bind(core, "Animated");
 
 	for (size_t i = 0; i < animatedMeshes.size(); i++)
 	{
 		animatedVertexShader->update("animatedMeshBuffer", "W", &animatedWorld);
 		animatedVertexShader->update("animatedMeshBuffer", "VP", &viewProjection);
-
-		// the 256 bone matrices produced by the animation controller, which
-		// blends the outgoing and incoming pose while a transition is blending
 		animatedVertexShader->update("animatedMeshBuffer", "bones", animatedController.boneMatrices());
 		animatedVertexShader->apply(core);
 

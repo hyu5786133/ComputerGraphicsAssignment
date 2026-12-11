@@ -19,7 +19,8 @@ class PSOManager
 public:
 	std::unordered_map <std::string, ID3D12PipelineState*> psos;
 
-	void createPSO(Core* core, std::string name, ID3DBlob* vs, ID3DBlob* ps, D3D12_INPUT_LAYOUT_DESC layout)
+	void createPSO(Core* core, std::string name, ID3DBlob* vs, ID3DBlob* ps, D3D12_INPUT_LAYOUT_DESC layout,
+		bool depthEnable = true)
 	{
 		if (psos.find(name) != psos.end())
 		{
@@ -49,9 +50,11 @@ public:
 		desc.RasterizerState = rasterDesc;
 
 		// Depth Stencil State - Responsible for configuring the depth buffer (slide 82)
+		// The skybox turns depth off: it is drawn first and everything else
+		// draws over it, so it does not need to be tested or written
 		D3D12_DEPTH_STENCIL_DESC depthStencilDesc = {};
-		depthStencilDesc.DepthEnable = TRUE;
-		depthStencilDesc.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
+		depthStencilDesc.DepthEnable = depthEnable ? TRUE : FALSE;
+		depthStencilDesc.DepthWriteMask = depthEnable ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
 		depthStencilDesc.DepthFunc = D3D12_COMPARISON_FUNC_LESS;
 		depthStencilDesc.StencilEnable = FALSE;
 		desc.DepthStencilState = depthStencilDesc;

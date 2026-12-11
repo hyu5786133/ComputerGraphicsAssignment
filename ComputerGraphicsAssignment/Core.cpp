@@ -321,6 +321,7 @@ void Core::createRootSignature()
 	rootParameterNormal.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 	parameters.push_back(rootParameterNormal);
 
+
 	// slide 29: one static sampler at s0, linear filtering with wrapping
 	D3D12_STATIC_SAMPLER_DESC staticSampler = {};
 	staticSampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
