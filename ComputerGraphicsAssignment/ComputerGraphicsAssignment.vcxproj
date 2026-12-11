@@ -158,6 +158,7 @@
     <ClInclude Include="Core.h" />
     <ClInclude Include="DescriptorHeap.h" />
     <ClInclude Include="GEMLoader.h" />
+    <ClInclude Include="Level.h" />
     <ClInclude Include="Math.h" />
     <ClInclude Include="Mesh.h" />
     <ClInclude Include="Player.h" />
@@ -177,6 +178,7 @@
     <Text Include="AnimatedVertexShader.txt" />
     <Text Include="InstancedVertexShader.txt" />
     <Text Include="MeshShader.txt" />
+    <None Include="Level.txt" />
     <Text Include="SkyShader.txt" />
     <Text Include="PixelShader.txt" />
   </ItemGroup>

@@ -10,6 +10,7 @@
 #include "Collision.h"
 #include "ConstantBuffer.h"
 #include "Core.h"
+#include "Level.h"
 #include "Math.h"
 #include "Mesh.h"
 #include "Player.h"
@@ -23,10 +24,10 @@
 // ---------------------------------------------------------------------------
 // Scene
 //
-// The level is a forest clearing: a textured floor, a few dozen instanced trees,
-// a cube, a sphere and an animated T-rex, lit by one directional light under a
-// procedural sky, explored with a first person camera that collides with the
-// objects in the level.
+// Draws the level described by Level.txt: a textured floor, instanced trees and
+// plants, an animated character, one directional light and a procedural sky,
+// explored with a first person camera that collides with the objects in the
+// level.
 // ---------------------------------------------------------------------------
 
 // A mesh is drawn with an albedo texture and a normal map. Materials that have
@@ -58,7 +59,6 @@ public:
 	const std::string& animationState() const { return animatedController.currentStateName(); }
 	float animationSpeedValue() const { return animationSpeed; }
 	const Vec3& playerPosition() const { return player.getPosition(); }
-	const Vec3& playerLook() const { return lookDirection; }
 
 private:
 	void drawMesh(Core* core, GeneralMesh& mesh, const Matrix& world, const MeshMaterial& material);
@@ -66,13 +66,15 @@ private:
 	// Loads a model file once and draws it at every one of the transforms
 	// (instancing), adding a collision box for each instance
 	bool loadModelGroup(Core* core, const std::string& filename,
-		const std::vector<Matrix>& transforms, float collisionRadiusScale = 1.0f);
+		const std::vector<Matrix>& transforms, float collisionRadiusScale);
+
+	// Loads the animated character: meshes, skeleton, animations and controller
+	bool loadCharacter(Core* core, ShaderManager& shaderManager, const LevelCharacter& placement);
 
 	bool keyPressed(Window& win, int key);
 	void updateAnimationInput(Window& win, float dt);
 	void initAnimationController();
 
-	// Uploads the lighting values to a pixel shader's constant buffer
 	void updateLighting(Core* core, Shader* pixelShader);
 
 	void drawSky(Core* core);
@@ -82,17 +84,12 @@ private:
 
 	Texture flatNormalMap;		// 1x1 (128, 128, 255)
 
-	// --- floor and shapes ---------------------------------------------
+	LevelDefinition level;
+
+	// --- floor ---------------------------------------------------------
 	GeneralMesh plane;
 	MeshMaterial planeMaterial;
 	Matrix planeWorld;
-
-	GeneralMesh cube;
-	GeneralMesh sphere;
-	MeshMaterial cubeMaterial;
-	MeshMaterial sphereMaterial;
-	Matrix cubeWorld;
-	Matrix sphereWorld;
 
 	// --- sky ------------------------------------------------------------
 	GeneralMesh skyCube;
@@ -107,7 +104,7 @@ private:
 	Shader* meshPixelShader = nullptr;
 	Shader* instancedVertexShader = nullptr;
 
-	// --- animated model --------------------------------------------------
+	// --- animated character ----------------------------------------------
 	std::vector<GeneralMesh> animatedMeshes;
 	std::vector<MeshMaterial> animatedMaterials;
 	Animation animatedAnimation;
@@ -118,7 +115,6 @@ private:
 
 	// --- player -----------------------------------------------------------
 	Player player;
-	Vec3 lookDirection = Vec3(0, 0, 1);
 
 	float time = 0.0f;
 
