@@ -11,16 +11,18 @@
 // the GPU Drawing lecture).
 static const unsigned int MAX_DRAW_CALLS = 1024;
 
-// The sky cube is centred on the camera and drawn with depth off, so its size
-// only has to be big enough to cover the far plane
+// Must match the instance array in InstancedVertexShader.txt
+static const unsigned int MAX_INSTANCES = 64;
+
+// The sky cube is centred on the camera and drawn with depth off
 static const float SKY_SIZE = 200.0f;
 
 static const unsigned int ANIMATION_MAX_DRAW_CALLS = 64;
 
-// Must match the size of the instance array in InstancedVertexShader.txt.
-// Instances of one model are drawn in a single call, so this is also the
-// maximum number of copies of one model in the level.
-static const unsigned int MAX_INSTANCES = 64;
+// Player and combat tuning
+static const float SHOT_RANGE = 60.0f;
+static const float PLAYER_MAX_HEALTH = 100.0f;
+static const float RESPAWN_DELAY = 2.5f;
 
 static_assert(sizeof(STATIC_VERTEX) == sizeof(GEMLoader::GEMStaticVertex),
 	"STATIC_VERTEX must match the layout of GEMStaticVertex");
@@ -61,9 +63,7 @@ static MeshMaterial loadMaterial(Core* core, TextureManager& textureManager,
 bool Scene::init(Core* core, ShaderManager& shaderManager)
 {
 	// --- the level ---------------------------------------------------------
-	const std::string levelFilename = "Level.txt";
-
-	if (!loadLevelFile(levelFilename, level))
+	if (!loadLevelFile("Level.txt", level))
 	{
 		MessageBoxA(NULL,
 			"Could not open Level.txt\n\nRun the program from the project folder "
@@ -79,9 +79,11 @@ bool Scene::init(Core* core, ShaderManager& shaderManager)
 	instancedVertexShader = shaderManager.get("instancedVS", "InstancedVertexShader.txt", "VS", "vs_5_0");
 	skyVertexShader = shaderManager.get("skyVS", "SkyShader.txt", "VS", "vs_5_0");
 	skyPixelShader = shaderManager.get("skyPS", "SkyShader.txt", "PS", "ps_5_0");
+	animatedVertexShader = shaderManager.get("animatedVS", "AnimatedVertexShader.txt", "VS", "vs_5_0");
 
 	if (meshVertexShader == nullptr || meshPixelShader == nullptr
-		|| instancedVertexShader == nullptr || skyVertexShader == nullptr || skyPixelShader == nullptr)
+		|| instancedVertexShader == nullptr || skyVertexShader == nullptr
+		|| skyPixelShader == nullptr || animatedVertexShader == nullptr)
 		return false;
 
 	if (!meshVertexShader->reflect(core, MAX_DRAW_CALLS, false, true))
@@ -93,6 +95,8 @@ bool Scene::init(Core* core, ShaderManager& shaderManager)
 	if (!skyVertexShader->reflect(core, MAX_DRAW_CALLS, false, true))
 		return false;
 	if (!skyPixelShader->reflect(core, MAX_DRAW_CALLS, true, true))
+		return false;
+	if (!animatedVertexShader->reflect(core, ANIMATION_MAX_DRAW_CALLS, false, true))
 		return false;
 
 	// --- 1x1 flat normal map ------------------------------------------------
@@ -106,8 +110,7 @@ bool Scene::init(Core* core, ShaderManager& shaderManager)
 	{
 		const float half = level.floorHalfSize;
 
-		// tile the texture every 5 world units instead of stretching one copy
-		// over the whole floor (the sampler wraps, see Core::createRootSignature)
+		// tile the texture every 5 world units (the sampler wraps)
 		const float tiles = half / 2.5f;
 
 		std::vector<STATIC_VERTEX> vertices;
@@ -138,7 +141,6 @@ bool Scene::init(Core* core, ShaderManager& shaderManager)
 
 	// --- the level geometry, grouped by model so it can be instanced --------
 	{
-		// model file -> the transforms of every object using it
 		std::map<std::string, std::vector<Matrix>> grouped;
 		std::map<std::string, float> collisionScale;
 
@@ -154,30 +156,37 @@ bool Scene::init(Core* core, ShaderManager& shaderManager)
 
 		for (auto& entry : grouped)
 		{
-			// instancing holds 64 transforms per group
-			if (entry.second.size() > 64)
-				entry.second.resize(64);
+			if (entry.second.size() > MAX_INSTANCES)
+				entry.second.resize(MAX_INSTANCES);
 
 			if (!loadModelGroup(core, entry.first, entry.second, collisionScale[entry.first]))
 				return false;
 		}
 	}
 
-	// --- the animated character ----------------------------------------------
-	if (!level.characters.empty())
+	// --- characters ----------------------------------------------------------
+	for (const LevelCharacter& placement : level.characters)
 	{
-		if (!loadCharacter(core, shaderManager, level.characters[0]))
+		CharacterModel* model = loadCharacterModel(core, placement.model);
+
+		if (model == nullptr)
 			return false;
+
+		auto character = std::make_unique<Character>();
+		character->init(model, placement.position, placement.yawDegrees, placement.scale);
+		character->modelHeight = model->height * placement.scale;
+
+		characters.push_back(std::move(character));
 	}
 
 	// --- pipeline states -------------------------------------------------------
 	psos.createPSO(core, "Mesh", meshVertexShader->blob, meshPixelShader->blob, plane.inputLayoutDesc);
 	psos.createPSO(core, "Instanced", instancedVertexShader->blob, meshPixelShader->blob, plane.inputLayoutDesc);
 
-	if (animatedVertexShader != nullptr)
+	if (!characters.empty())
 	{
 		psos.createPSO(core, "Animated", animatedVertexShader->blob, meshPixelShader->blob,
-			animatedMeshes[0].inputLayoutDesc);
+			characters[0]->model->meshes[0].inputLayoutDesc);
 	}
 
 	// the sky is drawn first with depth off, so the level always draws over it
@@ -201,135 +210,88 @@ bool Scene::init(Core* core, ShaderManager& shaderManager)
 	lightColour = Vec4(level.lightColour.x, level.lightColour.y, level.lightColour.z, level.lightIntensity);
 
 	// --- player ------------------------------------------------------------------
+	health = PLAYER_MAX_HEALTH;
 	player.init(level.playerStart, level.playerYawDegrees * PI / 180.0f);
 
 	return true;
 }
 
-bool Scene::loadModelGroup(Core* core, const std::string& filename,
-	const std::vector<Matrix>& transforms, float collisionRadiusScale)
+// Height of a clip when it is actually posed, and how far its feet are below
+// the model origin. The vertices are skinned with the same maths the vertex
+// shader uses, on a sample of the model so this stays fast.
+static void measureClip(Animation& animation, const std::string& clip,
+	const std::vector<ANIMATED_VERTEX>& vertices, float& height, float& minY)
 {
+	height = 0.0f;
+	minY = 0.0f;
+
+	if (animation.animations.find(clip) == animation.animations.end())
+		return;
+
+	AnimationInstance instance;
+	instance.animation = &animation;
+	instance.update(clip, 0.0f);
+
+	float lo = 1e30f;
+	float hi = -1e30f;
+
+	const size_t step = 8;		// sample the mesh, this only needs a measurement
+
+	for (size_t i = 0; i < vertices.size(); i += step)
+	{
+		const ANIMATED_VERTEX& v = vertices[i];
+		const Vec3 position(v.pos.x, v.pos.y, v.pos.z);
+
+		Vec3 skinned(0, 0, 0);
+
+		for (int b = 0; b < 4; b++)
+		{
+			if (v.boneWeights[b] == 0.0f)
+				continue;
+
+			skinned = skinned + instance.matrices[v.bonesIDs[b]].mulPoint(position) * v.boneWeights[b];
+		}
+
+		lo = std::min(lo, skinned.y);
+		hi = std::max(hi, skinned.y);
+	}
+
+	if (hi > lo)
+	{
+		height = hi - lo;
+		minY = lo;
+	}
+}
+
+CharacterModel* Scene::loadCharacterModel(Core* core, const std::string& filename)
+{
+	auto existing = characterModels.find(filename);
+
+	if (existing != characterModels.end())
+		return existing->second.get();
+
 	std::ifstream test(filename, std::ios::binary);
 	if (!test.good())
 	{
 		MessageBoxA(NULL, ("Could not open " + filename +
-			"\n\nRun the program from the project folder so that Models can be found.").c_str(),
-			"Model not found", MB_OK | MB_ICONERROR);
-		return false;
-	}
-
-	GEMLoader::GEMModelLoader loader;
-	std::vector<GEMLoader::GEMMesh> gemMeshes;
-	loader.load(filename, gemMeshes);
-
-	if (gemMeshes.empty())
-		return false;
-
-	auto group = std::make_unique<ModelGroup>();
-
-	// Bounding box of the model in its own space (used for collision)
-	Vec3 modelMin(1e30f, 1e30f, 1e30f);
-	Vec3 modelMax(-1e30f, -1e30f, -1e30f);
-
-	for (size_t i = 0; i < gemMeshes.size(); i++)
-	{
-		std::vector<STATIC_VERTEX> meshVertices(gemMeshes[i].verticesStatic.size());
-
-		if (!meshVertices.empty())
-		{
-			memcpy(&meshVertices[0], &gemMeshes[i].verticesStatic[0],
-				meshVertices.size() * sizeof(STATIC_VERTEX));
-		}
-
-		for (const STATIC_VERTEX& v : meshVertices)
-		{
-			modelMin = Vec3(std::min(modelMin.x, v.pos.x), std::min(modelMin.y, v.pos.y), std::min(modelMin.z, v.pos.z));
-			modelMax = Vec3(std::max(modelMax.x, v.pos.x), std::max(modelMax.y, v.pos.y), std::max(modelMax.z, v.pos.z));
-		}
-
-		group->materials.push_back(loadMaterial(core, textureManager, gemMeshes[i].material, &flatNormalMap));
-	}
-
-	group->meshes.resize(gemMeshes.size());
-
-	for (size_t i = 0; i < gemMeshes.size(); i++)
-	{
-		std::vector<STATIC_VERTEX> meshVertices(gemMeshes[i].verticesStatic.size());
-
-		if (!meshVertices.empty())
-		{
-			memcpy(&meshVertices[0], &gemMeshes[i].verticesStatic[0],
-				meshVertices.size() * sizeof(STATIC_VERTEX));
-		}
-
-		group->meshes[i].init(core, meshVertices, gemMeshes[i].indices);
-	}
-
-	// the transforms are uploaded to the shader's constant buffer when drawn
-	group->transforms = transforms;
-
-	// collision box for every instance, shrunk towards the trunk
-	const Vec3 corners[8] = {
-		Vec3(modelMin.x, modelMin.y, modelMin.z), Vec3(modelMax.x, modelMin.y, modelMin.z),
-		Vec3(modelMin.x, modelMax.y, modelMin.z), Vec3(modelMax.x, modelMax.y, modelMin.z),
-		Vec3(modelMin.x, modelMin.y, modelMax.z), Vec3(modelMax.x, modelMin.y, modelMax.z),
-		Vec3(modelMin.x, modelMax.y, modelMax.z), Vec3(modelMax.x, modelMax.y, modelMax.z),
-	};
-
-	for (const Matrix& world : transforms)
-	{
-		Vec3 worldMin(1e30f, 1e30f, 1e30f);
-		Vec3 worldMax(-1e30f, -1e30f, -1e30f);
-
-		for (const Vec3& corner : corners)
-		{
-			const Vec3 p = world.mulPoint(corner);
-			worldMin = Vec3(std::min(worldMin.x, p.x), std::min(worldMin.y, p.y), std::min(worldMin.z, p.z));
-			worldMax = Vec3(std::max(worldMax.x, p.x), std::max(worldMax.y, p.y), std::max(worldMax.z, p.z));
-		}
-
-		const Vec3 centre = (worldMin + worldMax) * 0.5f;
-		const Vec3 size = worldMax - worldMin;
-
-		collisionWorld.addBox(AABB::fromCentreAndHalfExtents(centre, Vec3(
-			size.x * 0.5f * collisionRadiusScale,
-			size.y * 0.5f,
-			size.z * 0.5f * collisionRadiusScale)));
-	}
-
-	modelGroups.push_back(std::move(group));
-
-	return true;
-}
-
-bool Scene::loadCharacter(Core* core, ShaderManager& shaderManager, const LevelCharacter& placement)
-{
-	animatedVertexShader = shaderManager.get("animatedVS", "AnimatedVertexShader.txt", "VS", "vs_5_0");
-
-	if (animatedVertexShader == nullptr)
-		return false;
-
-	if (!animatedVertexShader->reflect(core, ANIMATION_MAX_DRAW_CALLS, false, true))
-		return false;
-
-	std::ifstream test(placement.model, std::ios::binary);
-	if (!test.good())
-	{
-		MessageBoxA(NULL, ("Could not open " + placement.model +
 			"\n\nRun the program from the project folder.").c_str(),
 			"Model not found", MB_OK | MB_ICONERROR);
-		return false;
+		return nullptr;
 	}
 
 	GEMLoader::GEMModelLoader loader;
 	std::vector<GEMLoader::GEMMesh> gemMeshes;
 	GEMLoader::GEMAnimation gemAnimation;
-	loader.load(placement.model, gemMeshes, gemAnimation);
+	loader.load(filename, gemMeshes, gemAnimation);
 
 	if (gemMeshes.empty() || gemAnimation.bones.empty())
-		return false;
+		return nullptr;
 
-	animatedMeshes.resize(gemMeshes.size());
+	auto model = std::make_unique<CharacterModel>();
+
+	float maxHeight = 0.0f;
+	float minHeight = 1e30f;
+	std::vector<ANIMATED_VERTEX> sampledVertices;
 
 	for (size_t i = 0; i < gemMeshes.size(); i++)
 	{
@@ -341,21 +303,34 @@ bool Scene::loadCharacter(Core* core, ShaderManager& shaderManager, const LevelC
 				vertices.size() * sizeof(ANIMATED_VERTEX));
 		}
 
-		animatedMeshes[i].init(core, vertices, gemMeshes[i].indices);
-		animatedMaterials.push_back(loadMaterial(core, textureManager, gemMeshes[i].material, &flatNormalMap));
+		for (const ANIMATED_VERTEX& v : vertices)
+		{
+			maxHeight = std::max(maxHeight, v.pos.y);
+			minHeight = std::min(minHeight, v.pos.y);
+		}
+
+		sampledVertices.insert(sampledVertices.end(), vertices.begin(), vertices.end());
+
+		model->meshes.resize(gemMeshes.size());
+		model->meshes[i].init(core, vertices, gemMeshes[i].indices);
+		model->materials.push_back(loadMaterial(core, textureManager, gemMeshes[i].material, &flatNormalMap));
 	}
 
+	model->height = (maxHeight > minHeight) ? (maxHeight - minHeight) : 180.0f;
+
+	// skeleton
 	for (size_t i = 0; i < gemAnimation.bones.size(); i++)
 	{
 		Bone bone;
 		bone.name = gemAnimation.bones[i].name;
 		memcpy(&bone.offset, &gemAnimation.bones[i].offset, 16 * sizeof(float));
 		bone.parentIndex = gemAnimation.bones[i].parentIndex;
-		animatedAnimation.skeleton.bones.push_back(bone);
+		model->animation.skeleton.bones.push_back(bone);
 	}
 
-	memcpy(&animatedAnimation.skeleton.globalInverse, &gemAnimation.globalInverse, 16 * sizeof(float));
+	memcpy(&model->animation.skeleton.globalInverse, &gemAnimation.globalInverse, 16 * sizeof(float));
 
+	// animation sequences
 	for (size_t i = 0; i < gemAnimation.animations.size(); i++)
 	{
 		const GEMLoader::GEMAnimationSequence& gemSequence = gemAnimation.animations[i];
@@ -387,19 +362,143 @@ bool Scene::loadCharacter(Core* core, ShaderManager& shaderManager, const LevelC
 			sequence.frames.push_back(frame);
 		}
 
-		animatedAnimation.animations.insert({ gemSequence.name, sequence });
+		model->animation.animations.insert({ gemSequence.name, sequence });
 	}
 
-	initAnimationController();
+	CharacterModel* result = model.get();
 
-	animatedWorld = Matrix::Translation(placement.position)
-		* Matrix::RotationY(placement.yawDegrees * PI / 180.0f)
-		* Matrix::Scaling(placement.scale);
+	// Measure every clip so broken ones can be skipped, and find how far the
+	// idle pose sits below the model origin so the feet can be put on the floor
+	for (auto& entry : model->animation.animations)
+	{
+		float height = 0.0f;
+		float minY = 0.0f;
 
-	// the character blocks the player: a box around its body
-	collisionWorld.addBox(AABB::fromCentreAndHalfExtents(
-		placement.position + Vec3(0.0f, 2.3f, 0.0f) * placement.scale * 100.0f,
-		Vec3(0.9f, 2.3f, 5.0f) * placement.scale * 100.0f));
+		measureClip(model->animation, entry.first, sampledVertices, height, minY);
+
+		if (height > 0.0f)
+			model->clipHeights[entry.first] = height;
+	}
+
+	{
+		float height = 0.0f;
+		float minY = 0.0f;
+
+		const std::string idle = findClip(model->animation, { "idle", "Idle", "idle (2)" });
+
+		if (!idle.empty())
+		{
+			measureClip(model->animation, idle, sampledVertices, height, minY);
+
+			if (height > 0.0f)
+				model->groundOffset = -minY;
+		}
+	}
+
+	characterModels[filename] = std::move(model);
+
+	return result;
+}
+
+bool Scene::loadModelGroup(Core* core, const std::string& filename,
+	const std::vector<Matrix>& transforms, float collisionRadiusScale)
+{
+	std::ifstream test(filename, std::ios::binary);
+	if (!test.good())
+	{
+		MessageBoxA(NULL, ("Could not open " + filename +
+			"\n\nRun the program from the project folder so that Models can be found.").c_str(),
+			"Model not found", MB_OK | MB_ICONERROR);
+		return false;
+	}
+
+	GEMLoader::GEMModelLoader loader;
+	std::vector<GEMLoader::GEMMesh> gemMeshes;
+	loader.load(filename, gemMeshes);
+
+	if (gemMeshes.empty())
+		return false;
+
+	auto group = std::make_unique<ModelGroup>();
+
+	Vec3 modelMin(1e30f, 1e30f, 1e30f);
+	Vec3 modelMax(-1e30f, -1e30f, -1e30f);
+
+	// The collision box is the trunk, not the canopy: the horizontal extent of
+	// the lowest slice of the model. Using the whole bounding box would put an
+	// invisible wall out where the branches are.
+	float trunkRadius = 0.0f;
+	float modelHeight = 0.0f;
+
+	for (size_t i = 0; i < gemMeshes.size(); i++)
+	{
+		std::vector<STATIC_VERTEX> meshVertices(gemMeshes[i].verticesStatic.size());
+
+		if (!meshVertices.empty())
+		{
+			memcpy(&meshVertices[0], &gemMeshes[i].verticesStatic[0],
+				meshVertices.size() * sizeof(STATIC_VERTEX));
+		}
+
+		for (const STATIC_VERTEX& v : meshVertices)
+		{
+			modelMin = Vec3(std::min(modelMin.x, v.pos.x), std::min(modelMin.y, v.pos.y), std::min(modelMin.z, v.pos.z));
+			modelMax = Vec3(std::max(modelMax.x, v.pos.x), std::max(modelMax.y, v.pos.y), std::max(modelMax.z, v.pos.z));
+		}
+
+		group->materials.push_back(loadMaterial(core, textureManager, gemMeshes[i].material, &flatNormalMap));
+	}
+
+	modelHeight = modelMax.y - modelMin.y;
+
+	// second pass: how wide is the model near the ground?
+	for (size_t i = 0; i < gemMeshes.size(); i++)
+	{
+		for (const GEMLoader::GEMStaticVertex& v : gemMeshes[i].verticesStatic)
+		{
+			if (v.position.y > modelMin.y + modelHeight * 0.15f)
+				continue;
+
+			const float distance = sqrtf(v.position.x * v.position.x + v.position.z * v.position.z);
+			trunkRadius = std::max(trunkRadius, distance);
+		}
+	}
+
+	if (trunkRadius <= 0.0f)
+		trunkRadius = (modelMax.x - modelMin.x + modelMax.z - modelMin.z) * 0.25f;
+
+	group->meshes.resize(gemMeshes.size());
+
+	for (size_t i = 0; i < gemMeshes.size(); i++)
+	{
+		std::vector<STATIC_VERTEX> meshVertices(gemMeshes[i].verticesStatic.size());
+
+		if (!meshVertices.empty())
+		{
+			memcpy(&meshVertices[0], &gemMeshes[i].verticesStatic[0],
+				meshVertices.size() * sizeof(STATIC_VERTEX));
+		}
+
+		group->meshes[i].init(core, meshVertices, gemMeshes[i].indices);
+	}
+
+	group->transforms = transforms;
+
+	// collision box for every instance: the trunk footprint, the full height
+	for (const Matrix& world : transforms)
+	{
+		const Vec3 base = world.mulPoint(Vec3(0.0f, modelMin.y, 0.0f));
+		const Vec3 top = world.mulPoint(Vec3(0.0f, modelMax.y, 0.0f));
+
+		// the model is scaled and rotated, so the radius follows the transform
+		const float radius = trunkRadius * collisionRadiusScale * (top.y - base.y) / modelHeight;
+
+		collisionWorld.addBox(AABB::fromCentreAndHalfExtents(
+			Vec3(base.x, (base.y + top.y) * 0.5f, base.z),
+			Vec3(std::max(radius, 0.2f), (top.y - base.y) * 0.5f, std::max(radius, 0.2f))));
+	}
+
+	modelGroups.push_back(std::move(group));
 
 	return true;
 }
@@ -411,6 +510,7 @@ void Scene::update(float dt, Window& win)
 
 	time += dt;
 
+	// --- player -------------------------------------------------------------
 	player.update(win, dt, collisionWorld);
 
 	cameraPosition = player.eyePosition();
@@ -419,14 +519,126 @@ void Scene::update(float dt, Window& win)
 	projection = Matrix::Perspective(45.0f, width / height, 0.1f, 400.0f);
 	viewProjection = projection * view;
 
-	// the ambient strength travels in w of the camera light vector
 	lightCamera = Vec4(cameraPosition.x, cameraPosition.y, cameraPosition.z, level.ambient);
 
-	updateAnimationInput(win, dt);
+	// --- shooting ------------------------------------------------------------
+	updateShooting(win, dt);
 
-	if (animatedVertexShader != nullptr)
-		animatedController.update(dt);
+	// --- characters: chase, attack, die ---------------------------------------
+	livingEnemies = 0;
 
+	const bool playerAlive = (health > 0.0f);
+
+	for (std::unique_ptr<Character>& character : characters)
+	{
+		health -= character->update(dt, cameraPosition, playerAlive);
+
+		if (character->isAlive())
+			livingEnemies++;
+	}
+
+	health = std::max(health, 0.0f);
+
+	// respawn after being knocked down, so the level can be played again
+	if (health <= 0.0f)
+	{
+		respawnTimer += dt;
+
+		if (respawnTimer > RESPAWN_DELAY)
+		{
+			health = PLAYER_MAX_HEALTH;
+			respawnTimer = 0.0f;
+			player.init(level.playerStart, level.playerYawDegrees * PI / 180.0f);
+		}
+	}
+	else
+	{
+		respawnTimer = 0.0f;
+	}
+}
+
+void Scene::updateShooting(Window& win, float dt)
+{
+	const bool mouseDown = win.mouseButtons[0];
+	const bool clicked = mouseDown && !mouseWasDown;
+	mouseWasDown = mouseDown;
+
+	if (!clicked || health <= 0.0f)
+		return;
+
+
+	// shoot down the middle of the screen: the closest living character whose
+	// box the ray goes through
+	Character* hitCharacter = nullptr;
+	float closest = SHOT_RANGE;
+
+	for (std::unique_ptr<Character>& character : characters)
+	{
+		if (!character->isAlive())
+			continue;
+
+		float distance = 0.0f;
+
+		if (rayHitsBox(character->bounds(), distance) && distance < closest)
+		{
+			closest = distance;
+			hitCharacter = character.get();
+		}
+	}
+
+	if (hitCharacter != nullptr)
+		hitCharacter->kill();
+}
+
+// Ray against an axis aligned box (the slab test)
+bool Scene::rayHitsBox(const AABB& box, float& distance) const
+{
+	const Vec3 origin = cameraPosition;
+	const Vec3 direction = player.forward();
+
+	float tMin = 0.0f;
+	float tMax = SHOT_RANGE;
+
+	for (int axis = 0; axis < 3; axis++)
+	{
+		const float o = (axis == 0) ? origin.x : (axis == 1) ? origin.y : origin.z;
+		const float d = (axis == 0) ? direction.x : (axis == 1) ? direction.y : direction.z;
+		const float lo = (axis == 0) ? box.min.x : (axis == 1) ? box.min.y : box.min.z;
+		const float hi = (axis == 0) ? box.max.x : (axis == 1) ? box.max.y : box.max.z;
+
+		if (fabsf(d) < 1e-6f)
+		{
+			// parallel to this slab: miss if the ray is outside it
+			if (o < lo || o > hi)
+				return false;
+
+			continue;
+		}
+
+		float t1 = (lo - o) / d;
+		float t2 = (hi - o) / d;
+
+		if (t1 > t2)
+		{
+			const float temp = t1;
+			t1 = t2;
+			t2 = temp;
+		}
+
+		tMin = std::max(tMin, t1);
+		tMax = std::min(tMax, t2);
+
+		if (tMin > tMax)
+			return false;
+	}
+
+	distance = tMin;
+	return true;
+}
+
+bool Scene::keyPressed(Window& win, int key)
+{
+	return win.keyDown[key];
 }
 
 void Scene::updateLighting(Core* core, Shader* pixelShader)
@@ -438,57 +650,6 @@ void Scene::updateLighting(Core* core, Shader* pixelShader)
 	pixelShader->update("lightingBuffer", "lightColour", &lightColour);
 	pixelShader->update("lightingBuffer", "cameraPosition", &lightCamera);
 	pixelShader->apply(core);
-}
-
-bool Scene::keyPressed(Window& win, int key)
-{
-	return win.keyDown[key];
-}
-
-void Scene::updateAnimationInput(Window& win, float dt)
-{
-	const bool running = win.keys[VK_SHIFT] || win.keys[VK_LSHIFT] || win.keys[VK_RSHIFT];
-	animationSpeed = win.keys['W'] ? (running ? 3.0f : 1.0f) : 0.0f;
-
-	animatedController.setFloat("speed", animationSpeed);
-
-	if (keyPressed(win, 'R'))
-		animatedController.trigger("roar");
-
-	if (keyPressed(win, 'F'))
-		animatedController.trigger("attack");
-
-	if (keyPressed(win, 'K'))
-		animatedController.trigger("death");
-
-	if (keyPressed(win, 'L'))
-		animatedController.play("Idle", 0.25f);
-}
-
-void Scene::initAnimationController()
-{
-	animatedController.init(&animatedAnimation);
-
-	animatedController.addState("Idle", "Idle");
-	animatedController.addState("Walk", "walk");
-	animatedController.addState("Run", "Run");
-	animatedController.addState("Roar", "roar", false);
-	animatedController.addState("Attack", "attack", false);
-	animatedController.addState("Death", "death", false);
-
-	animatedController.addTransition("Idle", "Run", AnimationCondition::FloatGreater, "speed", 2.0f, 0.2f);
-	animatedController.addTransition("Idle", "Walk", AnimationCondition::FloatGreater, "speed", 0.1f, 0.2f);
-	animatedController.addTransition("Walk", "Run", AnimationCondition::FloatGreater, "speed", 2.0f, 0.2f);
-	animatedController.addTransition("Walk", "Idle", AnimationCondition::FloatLess, "speed", 0.1f, 0.2f);
-	animatedController.addTransition("Run", "Walk", AnimationCondition::FloatLess, "speed", 2.0f, 0.2f);
-	animatedController.addTransition("Run", "Idle", AnimationCondition::FloatLess, "speed", 0.1f, 0.2f);
-
-	animatedController.addTransition("any", "Roar", AnimationCondition::Trigger, "roar", 0.0f, 0.2f);
-	animatedController.addTransition("any", "Attack", AnimationCondition::Trigger, "attack", 0.0f, 0.15f);
-	animatedController.addTransition("any", "Death", AnimationCondition::Trigger, "death", 0.0f, 0.2f);
-
-	animatedController.addTransition("Roar", "Idle", AnimationCondition::AnimationFinished, "", 0.0f, 0.25f);
-	animatedController.addTransition("Attack", "Idle", AnimationCondition::AnimationFinished, "", 0.0f, 0.25f);
 }
 
 void Scene::drawSky(Core* core)
@@ -516,6 +677,37 @@ void Scene::drawMesh(Core* core, GeneralMesh& mesh, const Matrix& world, const M
 	mesh.draw(core);
 }
 
+void Scene::drawCharacters(Core* core)
+{
+	if (characters.empty())
+		return;
+
+	psos.bind(core, "Animated");
+
+	for (std::unique_ptr<Character>& character : characters)
+	{
+		if (character->model == nullptr)
+			continue;
+
+		const Matrix world = character->world();
+
+		for (size_t i = 0; i < character->model->meshes.size(); i++)
+		{
+			animatedVertexShader->update("animatedMeshBuffer", "W", &world);
+			animatedVertexShader->update("animatedMeshBuffer", "VP", &viewProjection);
+			animatedVertexShader->update("animatedMeshBuffer", "bones", character->boneMatrices());
+			animatedVertexShader->apply(core);
+
+			const MeshMaterial& material = character->model->materials[i];
+
+			meshPixelShader->bindTexture(core, 2, material.albedo == nullptr ? -1 : material.albedo->heapOffset);
+			meshPixelShader->bindTexture(core, 3, material.normalMap == nullptr ? -1 : material.normalMap->heapOffset);
+
+			character->model->meshes[i].draw(core);
+		}
+	}
+}
+
 void Scene::draw(Core* core)
 {
 	core->beginRenderPass();
@@ -530,7 +722,7 @@ void Scene::draw(Core* core)
 
 	drawMesh(core, plane, planeWorld, planeMaterial);
 
-	// --- instanced level geometry (one draw call per mesh, all copies at once) --
+	// --- instanced level geometry ------------------------------------------------
 	psos.bind(core, "Instanced");
 
 	for (std::unique_ptr<ModelGroup>& group : modelGroups)
@@ -551,9 +743,6 @@ void Scene::draw(Core* core)
 
 		for (size_t i = 0; i < group->meshes.size(); i++)
 		{
-			// Per instance world matrices and VP travel in the instanced
-			// shader's constant buffer, so one draw call covers every copy of
-			// this mesh (Game Graphics slides 20 - 24)
 			instancedVertexShader->update("staticMeshBuffer", "VP", &viewProjection);
 			instancedVertexShader->update("staticMeshBuffer", "instances", instanceUpload);
 			instancedVertexShader->apply(core);
@@ -567,29 +756,6 @@ void Scene::draw(Core* core)
 		}
 	}
 
-	// --- animated character ------------------------------------------------------
-	if (animatedVertexShader == nullptr)
-		return;
-
-	psos.bind(core, "Animated");
-
-	for (size_t i = 0; i < animatedMeshes.size(); i++)
-	{
-		animatedVertexShader->update("animatedMeshBuffer", "W", &animatedWorld);
-		animatedVertexShader->update("animatedMeshBuffer", "VP", &viewProjection);
-		animatedVertexShader->update("animatedMeshBuffer", "bones", animatedController.boneMatrices());
-		animatedVertexShader->apply(core);
-
-		if (animatedMaterials[i].albedo != nullptr)
-		{
-			meshPixelShader->bindTexture(core, 2, animatedMaterials[i].albedo->heapOffset);
-		}
-
-		if (animatedMaterials[i].normalMap != nullptr)
-		{
-			meshPixelShader->bindTexture(core, 3, animatedMaterials[i].normalMap->heapOffset);
-		}
-
-		animatedMeshes[i].draw(core);
-	}
+	// --- characters ------------------------------------------------------------------
+	drawCharacters(core);
 }

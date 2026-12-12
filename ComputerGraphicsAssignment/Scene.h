@@ -1,12 +1,14 @@
 #pragma once
 
 #include <Windows.h>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "Animation.h"
 #include "AnimationController.h"
+#include "Character.h"
 #include "Collision.h"
 #include "ConstantBuffer.h"
 #include "Core.h"
@@ -25,19 +27,13 @@
 // Scene
 //
 // Draws the level described by Level.txt: a textured floor, instanced trees and
-// plants, an animated character, one directional light and a procedural sky,
+// plants, animated characters, one directional light and a procedural sky,
 // explored with a first person camera that collides with the objects in the
 // level.
+//
+// The characters chase the player and attack when they get close; the player
+// shoots back with the left mouse button.
 // ---------------------------------------------------------------------------
-
-// A mesh is drawn with an albedo texture and a normal map. Materials that have
-// no normal map point at a 1x1 flat one, so the shader can always sample
-// something sensible.
-struct MeshMaterial
-{
-	Texture* albedo = nullptr;
-	Texture* normalMap = nullptr;
-};
 
 // One model file, loaded once and drawn N times with instancing
 struct ModelGroup
@@ -56,28 +52,31 @@ public:
 
 	void draw(Core* core);
 
-	const std::string& animationState() const { return animatedController.currentStateName(); }
-	float animationSpeedValue() const { return animationSpeed; }
+	// For the window title
+	float playerHealth() const { return health; }
+	int aliveEnemies() const { return livingEnemies; }
+	int characterCount() const { return (int)characters.size(); }
 	const Vec3& playerPosition() const { return player.getPosition(); }
 
 private:
 	void drawMesh(Core* core, GeneralMesh& mesh, const Matrix& world, const MeshMaterial& material);
 
-	// Loads a model file once and draws it at every one of the transforms
-	// (instancing), adding a collision box for each instance
 	bool loadModelGroup(Core* core, const std::string& filename,
 		const std::vector<Matrix>& transforms, float collisionRadiusScale);
 
-	// Loads the animated character: meshes, skeleton, animations and controller
-	bool loadCharacter(Core* core, ShaderManager& shaderManager, const LevelCharacter& placement);
+	// Loads an animated model file once; the characters share the result
+	CharacterModel* loadCharacterModel(Core* core, const std::string& filename);
 
 	bool keyPressed(Window& win, int key);
-	void updateAnimationInput(Window& win, float dt);
-	void initAnimationController();
 
 	void updateLighting(Core* core, Shader* pixelShader);
 
 	void drawSky(Core* core);
+	void drawCharacters(Core* core);
+
+	// Player shooting: a ray through the middle of the screen
+	void updateShooting(Window& win, float dt);
+	bool rayHitsBox(const AABB& box, float& distance) const;
 
 	PSOManager psos;
 	TextureManager textureManager;
@@ -103,18 +102,18 @@ private:
 	Shader* meshVertexShader = nullptr;
 	Shader* meshPixelShader = nullptr;
 	Shader* instancedVertexShader = nullptr;
-
-	// --- animated character ----------------------------------------------
-	std::vector<GeneralMesh> animatedMeshes;
-	std::vector<MeshMaterial> animatedMaterials;
-	Animation animatedAnimation;
-	AnimationController animatedController;
 	Shader* animatedVertexShader = nullptr;
-	Matrix animatedWorld;
-	float animationSpeed = 0.0f;
+
+	// --- characters -------------------------------------------------------
+	std::map<std::string, std::unique_ptr<CharacterModel>> characterModels;
+	std::vector<std::unique_ptr<Character>> characters;
 
 	// --- player -----------------------------------------------------------
 	Player player;
+	float health = 100.0f;
+	float respawnTimer = 0.0f;
+	int livingEnemies = 0;
+	bool mouseWasDown = false;
 
 	float time = 0.0f;
 

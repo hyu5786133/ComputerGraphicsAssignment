@@ -88,8 +88,14 @@ private:
 			return;
 		}
 
-		const float deltaX = (float)(win.mousex - centreX);
-		const float deltaY = (float)(win.mousey - centreY);
+		float deltaX = (float)(win.mousex - centreX);
+		float deltaY = (float)(win.mousey - centreY);
+
+		// A message that carries its own mouse position (a click, for example)
+		// can report a coordinate far from the centre. Clamping keeps one odd
+		// message from spinning the camera round.
+		deltaX = std::min(std::max(deltaX, -maxMouseDelta), maxMouseDelta);
+		deltaY = std::min(std::max(deltaY, -maxMouseDelta), maxMouseDelta);
 
 		yaw += deltaX * mouseSensitivity;
 		pitch -= deltaY * mouseSensitivity;
@@ -204,6 +210,7 @@ private:
 	bool mouseInitialised = false;
 
 	float mouseSensitivity = 0.0022f;
+	float maxMouseDelta = 100.0f;		// pixels of look per frame, at most
 	float walkSpeed = 4.0f;
 	float runSpeed = 8.0f;
 	float jumpSpeed = 5.0f;

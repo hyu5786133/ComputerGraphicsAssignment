@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include <algorithm>
 #include <map>
@@ -87,6 +87,11 @@ public:
 
 		states.push_back(state);
 		return (int)states.size() - 1;
+	}
+
+	bool hasState(const std::string& name) const
+	{
+		return findState(name) >= 0;
 	}
 
 	int findState(const std::string& name) const

@@ -1,4 +1,4 @@
-﻿#include <iostream>
+#include <iostream>
 #include <Windows.h>
 #include <string>
 
@@ -65,8 +65,8 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 
 		// Show the current animation state in the title bar, so it is obvious
 		// what the state machine is doing (and it is easy to screenshot)
-		const std::string title = "My Window - " + scene.animationState()
-			+ " | speed " + std::to_string((int)scene.animationSpeedValue())
+		const std::string title = "My Window - HP " + std::to_string((int)scene.playerHealth())
+			+ " | enemies " + std::to_string(scene.aliveEnemies()) + "/" + std::to_string(scene.characterCount())
 			+ " | " + std::to_string((int)framesPerSecond) + " fps"
 			+ " | pos " + std::to_string((int)scene.playerPosition().x)
 			+ "," + std::to_string((int)scene.playerPosition().y)
@@ -81,8 +81,6 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 
 	return 0;
 }
-
-
 
 
 
