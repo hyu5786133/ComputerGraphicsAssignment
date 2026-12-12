@@ -74,6 +74,9 @@
     <ClInclude Include="Player.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="Overlay.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="PSO.h">
       <Filter>Header Files</Filter>
     </ClInclude>

@@ -15,6 +15,7 @@
 #include "Level.h"
 #include "Math.h"
 #include "Mesh.h"
+#include "Overlay.h"
 #include "Player.h"
 #include "PSO.h"
 #include "Shader.h"
@@ -78,7 +79,7 @@ private:
 	void drawSky(Core* core);
 	void drawCharacters(Core* core);
 	void drawWeapon(Core* core);
-	void drawCrosshair(Core* core);
+	void drawOverlay(Core* core);
 
 	// Player shooting: a ray through the middle of the screen
 	void updateShooting(Window& win, float dt);
@@ -119,10 +120,11 @@ private:
 	bool weaponLoaded = false;
 	Matrix cameraWorld;
 
-	// crosshair: a small cross in clip space, drawn on top of everything
-	GeneralMesh crosshair;
-	Shader* crosshairVertexShader = nullptr;
-	Shader* crosshairPixelShader = nullptr;
+	// HUD: crosshair, health, ammo and the damage flash
+	Overlay overlay;
+	Shader* overlayVertexShader = nullptr;
+	Shader* overlayPixelShader = nullptr;
+	float damageFlash = 0.0f;
 
 	// --- player -----------------------------------------------------------
 	Player player;

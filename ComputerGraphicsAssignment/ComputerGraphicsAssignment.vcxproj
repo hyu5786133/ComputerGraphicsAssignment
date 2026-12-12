@@ -163,6 +163,7 @@
     <ClInclude Include="Math.h" />
     <ClInclude Include="Mesh.h" />
     <ClInclude Include="Player.h" />
+    <ClInclude Include="Overlay.h" />
     <ClInclude Include="PSO.h" />
     <ClInclude Include="Scene.h" />
     <ClInclude Include="Shader.h" />
@@ -182,7 +183,7 @@
     <Text Include="MeshShader.txt" />
     <None Include="Level.txt" />
     <Text Include="SkyShader.txt" />
-    <Text Include="CrosshairShader.txt" />
+    <Text Include="OverlayShader.txt" />
     <Text Include="PixelShader.txt" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

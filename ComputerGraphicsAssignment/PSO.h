@@ -20,7 +20,7 @@ public:
 	std::unordered_map <std::string, ID3D12PipelineState*> psos;
 
 	void createPSO(Core* core, std::string name, ID3DBlob* vs, ID3DBlob* ps, D3D12_INPUT_LAYOUT_DESC layout,
-		bool depthEnable = true, D3D12_CULL_MODE cullMode = D3D12_CULL_MODE_NONE)
+		bool depthEnable = true, D3D12_CULL_MODE cullMode = D3D12_CULL_MODE_NONE, bool blendEnable = false)
 	{
 		if (psos.find(name) != psos.end())
 		{
@@ -59,15 +59,20 @@ public:
 		depthStencilDesc.StencilEnable = FALSE;
 		desc.DepthStencilState = depthStencilDesc;
 
-		// Blend State (slide 87): blending off, i.e. the source colour replaces
-		// whatever was in the render target
+		// Blend State (slide 87). Off for the level, which just overwrites the
+		// render target; on for the HUD, which is drawn over the scene with
+		// alpha blending.
 		D3D12_BLEND_DESC blendDesc = {};
 		blendDesc.AlphaToCoverageEnable = FALSE;
 		blendDesc.IndependentBlendEnable = FALSE;
 		const D3D12_RENDER_TARGET_BLEND_DESC defaultRenderTargetBlend = {
-			FALSE, FALSE,
-			D3D12_BLEND_ONE, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD,
-			D3D12_BLEND_ONE, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD,
+			blendEnable ? TRUE : FALSE, FALSE,
+			blendEnable ? D3D12_BLEND_SRC_ALPHA : D3D12_BLEND_ONE,
+			blendEnable ? D3D12_BLEND_INV_SRC_ALPHA : D3D12_BLEND_ZERO,
+			D3D12_BLEND_OP_ADD,
+			blendEnable ? D3D12_BLEND_ONE : D3D12_BLEND_ONE,
+			blendEnable ? D3D12_BLEND_INV_SRC_ALPHA : D3D12_BLEND_ZERO,
+			D3D12_BLEND_OP_ADD,
 			D3D12_LOGIC_OP_NOOP,
 			D3D12_COLOR_WRITE_ENABLE_ALL
 		};

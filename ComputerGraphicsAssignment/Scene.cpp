@@ -6,6 +6,7 @@
 
 #include "GEMLoader.h"
 
+
 // How deep each constant buffer ring is: the most meshes drawn with one shader
 // in a frame, times the number of frames the GPU can be behind (slide 119 of
 // the GPU Drawing lecture).
@@ -179,55 +180,27 @@ bool Scene::init(Core* core, ShaderManager& shaderManager)
 		characters.push_back(std::move(character));
 	}
 
+	// --- HUD shaders -----------------------------------------------------------
+	overlayVertexShader = shaderManager.get("overlayVS", "OverlayShader.txt", "VS", "vs_5_0");
+	overlayPixelShader = shaderManager.get("overlayPS", "OverlayShader.txt", "PS", "ps_5_0");
+
+	if (overlayVertexShader == nullptr || overlayPixelShader == nullptr)
+		return false;
+
+	// the overlay shaders take their vertices in clip space and have no
+	// constant buffers, so there is nothing to reflect
+	if (!overlayVertexShader->reflect(core, MAX_DRAW_CALLS, false))
+		return false;
+
+	if (!overlayPixelShader->reflect(core, MAX_DRAW_CALLS, true))
+		return false;
+
+
+	if (!overlay.init(core))
+		return false;
+
+
 	// --- the first person weapon ----------------------------------------------
-	crosshairVertexShader = shaderManager.get("crosshairVS", "CrosshairShader.txt", "VS", "vs_5_0");
-	crosshairPixelShader = shaderManager.get("crosshairPS", "CrosshairShader.txt", "PS", "ps_5_0");
-
-	if (crosshairVertexShader == nullptr || crosshairPixelShader == nullptr)
-		return false;
-
-	// The crosshair shaders do not read any matrices (the geometry is already in
-	// clip space), so the compiler strips their cbuffer and there is nothing to
-	// reflect. No constant buffer needs binding for them.
-	if (!crosshairVertexShader->reflect(core, MAX_DRAW_CALLS, false))
-		return false;
-
-	if (!crosshairPixelShader->reflect(core, MAX_DRAW_CALLS, true))
-		return false;
-
-	// The crosshair is a thin cross built straight in clip space: the four arms
-	// are screen aligned, so no camera matrix is needed
-	{
-		const float armLength = 0.05f;		// in clip space, so a fraction of the screen
-		const float armWidth = 0.005f;
-		const float gap = 0.012f;
-
-		std::vector<STATIC_VERTEX> vertices;
-		std::vector<unsigned int> indices;
-
-		auto quad = [&](float x0, float y0, float x1, float y1)
-		{
-			const unsigned int base = (unsigned int)vertices.size();
-
-			vertices.push_back(GeneralMesh::addVertex(Vec3(x0, y0, 0), Vec3(0, 0, -1), 0, 0));
-			vertices.push_back(GeneralMesh::addVertex(Vec3(x1, y0, 0), Vec3(0, 0, -1), 1, 0));
-			vertices.push_back(GeneralMesh::addVertex(Vec3(x1, y1, 0), Vec3(0, 0, -1), 1, 1));
-			vertices.push_back(GeneralMesh::addVertex(Vec3(x0, y1, 0), Vec3(0, 0, -1), 0, 1));
-
-			indices.push_back(base + 0); indices.push_back(base + 1); indices.push_back(base + 2);
-			indices.push_back(base + 0); indices.push_back(base + 2); indices.push_back(base + 3);
-		};
-
-		// horizontal arms (left and right of the gap)
-		quad(-armLength, -armWidth, -gap, armWidth);
-		quad(gap, -armWidth, armLength, armWidth);
-
-		// vertical arms (above and below the gap)
-		quad(-armWidth, gap, armWidth, armLength);
-		quad(-armWidth, -armLength, armWidth, -gap);
-
-		crosshair.init(core, vertices, indices);
-	}
 
 	weaponLoaded = weapon.init(core, textureManager, "Models/Carbine.gem", &flatNormalMap);
 
@@ -252,8 +225,9 @@ bool Scene::init(Core* core, ShaderManager& shaderManager)
 		weapon.meshes[0].inputLayoutDesc, true,
 		weapon.mirrorX ? D3D12_CULL_MODE_FRONT : D3D12_CULL_MODE_BACK);
 
-	psos.createPSO(core, "Crosshair", crosshairVertexShader->blob, crosshairPixelShader->blob,
-		crosshair.inputLayoutDesc, false);
+	// the HUD is drawn over everything, with alpha blending
+	psos.createPSO(core, "Overlay", overlayVertexShader->blob, overlayPixelShader->blob,
+		overlay.inputLayoutDesc, false, D3D12_CULL_MODE_NONE, true);
 
 	// the sky is drawn first with depth off, so the level always draws over it
 	psos.createPSO(core, "Sky", skyVertexShader->blob, skyPixelShader->blob, plane.inputLayoutDesc, false);
@@ -597,11 +571,22 @@ void Scene::update(float dt, Window& win)
 
 	for (std::unique_ptr<Character>& character : characters)
 	{
-		health -= character->update(dt, cameraPosition, playerAlive);
+		const float damage = character->update(dt, cameraPosition, playerAlive);
+
+		if (damage > 0.0f)
+		{
+			health -= damage;
+
+			// flash the screen red, brighter for a bigger hit
+			damageFlash = std::min(1.0f, damageFlash + 0.35f + damage * 0.02f);
+		}
 
 		if (character->isAlive())
 			livingEnemies++;
 	}
+
+	// the flash fades out over about half a second
+	damageFlash = std::max(0.0f, damageFlash - dt * 1.8f);
 
 	health = std::max(health, 0.0f);
 
@@ -836,12 +821,99 @@ void Scene::drawWeapon(Core* core)
 	}
 }
 
-void Scene::drawCrosshair(Core* core)
+void Scene::drawOverlay(Core* core)
 {
-	psos.bind(core, "Crosshair");
+	const float width = (float)core->width;
+	const float height = (float)core->height;
 
-	// the geometry is already in clip space, so no constant buffer is needed
-	crosshair.draw(core);
+	overlay.begin(width, height);
+
+	const float centreX = width * 0.5f;
+	const float centreY = height * 0.5f;
+
+	// --- crosshair: four thin arms, no centre dot --------------------------
+	{
+		const float armLength = 12.0f;		// pixels
+		const float armWidth = 3.0f;
+		const float gap = 6.0f;
+		const Vec4 colour(0.20f, 1.00f, 0.30f, 1.0f);
+
+		// left, right, top, bottom
+		overlay.addRect(centreX - gap - armLength, centreY - armWidth * 0.5f, armLength, armWidth, colour);
+		overlay.addRect(centreX + gap, centreY - armWidth * 0.5f, armLength, armWidth, colour);
+		overlay.addRect(centreX - armWidth * 0.5f, centreY - gap - armLength, armWidth, armLength, colour);
+		overlay.addRect(centreX - armWidth * 0.5f, centreY + gap, armWidth, armLength, colour);
+	}
+
+	// --- damage flash: a red screen tint that fades out --------------------
+	if (damageFlash > 0.001f)
+	{
+		overlay.addRect(0.0f, 0.0f, width, height, Vec4(0.75f, 0.02f, 0.02f, damageFlash * 0.45f));
+	}
+
+	// --- health bar, bottom left --------------------------------------------
+	{
+		const float barX = 28.0f;
+		const float barY = height - 62.0f;
+		const float barWidth = 260.0f;
+		const float barHeight = 22.0f;
+
+		const float fraction = std::max(0.0f, std::min(1.0f, health / PLAYER_MAX_HEALTH));
+
+		// dark backing, then the bar itself, then a thin outline
+		overlay.addRect(barX - 4.0f, barY - 4.0f, barWidth + 8.0f, barHeight + 8.0f,
+			Vec4(0.0f, 0.0f, 0.0f, 0.55f));
+		overlay.addRect(barX, barY, barWidth, barHeight, Vec4(0.15f, 0.15f, 0.15f, 0.75f));
+
+		// the bar turns from green to red as the player loses health
+		const Vec4 barColour(
+			1.0f - fraction * 0.85f,
+			0.25f + fraction * 0.65f,
+			0.15f,
+			0.95f);
+		overlay.addRect(barX, barY, barWidth * fraction, barHeight, barColour);
+
+		// health as a number, inside the bar
+		const std::string healthText = "HP " + std::to_string((int)std::ceil(health));
+		overlay.addText(barX + 8.0f, barY + 5.0f, 2.0f, healthText, Vec4(1.0f, 1.0f, 1.0f, 1.0f));
+	}
+
+	// --- ammo, bottom right ---------------------------------------------------
+	{
+		const float pixelSize = 2.5f;
+		const std::string ammoText = std::to_string(weapon.ammo) + "/" + std::to_string(weapon.reserveAmmo);
+
+		// right aligned
+		const float textWidth = overlay.textWidth(ammoText, pixelSize);
+		const float textX = width - 28.0f - textWidth;
+		const float textY = height - 62.0f;
+
+		const Vec4 labelColour(0.85f, 0.85f, 0.85f, 0.9f);
+		overlay.addText(textX, textY, pixelSize, ammoText,
+			weapon.ammo == 0 ? Vec4(1.0f, 0.35f, 0.25f, 1.0f) : Vec4(1.0f, 0.95f, 0.55f, 1.0f));
+
+		if (weapon.reloading)
+		{
+			overlay.addText(textX - overlay.textWidth("RELOADING ", pixelSize), textY, pixelSize,
+				"RELOADING ", Vec4(1.0f, 0.45f, 0.2f, 1.0f));
+		}
+
+		const std::string enemyText = "HOSTILES " + std::to_string(livingEnemies);
+		overlay.addText(textX - overlay.textWidth(enemyText, pixelSize), textY + 22.0f, pixelSize,
+			enemyText, labelColour);
+	}
+
+	// --- a small marker when the player is down --------------------------------
+	if (health <= 0.0f)
+	{
+		const std::string downText = "YOU ARE DOWN - RESPAWNING";
+		const float pixelSize = 3.0f;
+		overlay.addText((width - overlay.textWidth(downText, pixelSize)) * 0.5f, height * 0.42f,
+			pixelSize, downText, Vec4(1.0f, 0.2f, 0.15f, 1.0f));
+	}
+
+	psos.bind(core, "Overlay");
+	overlay.draw(core);
 }
 
 void Scene::draw(Core* core)
@@ -895,7 +967,7 @@ void Scene::draw(Core* core)
 	// --- characters ------------------------------------------------------------------
 	drawCharacters(core);
 
-	// --- first person weapon and crosshair, on top of everything ----------------------
+	// --- first person weapon and HUD, on top of everything ----------------------------
 	drawWeapon(core);
-	drawCrosshair(core);
+	drawOverlay(core);
 }
