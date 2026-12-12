@@ -244,10 +244,13 @@ bool Scene::init(Core* core, ShaderManager& shaderManager)
 			characters[0]->model->meshes[0].inputLayoutDesc);
 	}
 
-	// the weapon is skinned like a character, but drawn with depth off so it
-	// never pokes through the level geometry
+	// The weapon is skinned like a character. Depth testing stays on so the
+	// weapon's own parts (magazine, sights, hands) sort correctly; the depth
+	// buffer is cleared just before it is drawn (see drawWeapon) so it never
+	// pokes through the level geometry.
 	psos.createPSO(core, "Weapon", animatedVertexShader->blob, meshPixelShader->blob,
-		weapon.meshes[0].inputLayoutDesc, false);
+		weapon.meshes[0].inputLayoutDesc, true,
+		weapon.mirrorX ? D3D12_CULL_MODE_FRONT : D3D12_CULL_MODE_BACK);
 
 	psos.createPSO(core, "Crosshair", crosshairVertexShader->blob, crosshairPixelShader->blob,
 		crosshair.inputLayoutDesc, false);
@@ -796,14 +799,26 @@ void Scene::drawWeapon(Core* core)
 	if (!weaponLoaded)
 		return;
 
+	// Clear the depth buffer so the weapon always draws over the level, but its
+	// own parts still depth test against each other
+	core->clearDepth();
+
 	psos.bind(core, "Weapon");
 
 	// The weapon lives in camera space: it is the camera's own transform with a
 	// small offset, so it stays in the corner of the screen wherever the player
 	// looks
+	// The shipped first person model is authored mirrored, so it can be flipped
+	// on X (weapon.mirrorX). A negative scale flips the triangle winding, which
+	// is why the weapon pipeline state culls the front faces instead.
+	const Vec3 weaponScale = weapon.mirrorX
+		? Vec3(-weapon.scale, weapon.scale, weapon.scale)
+		: Vec3(weapon.scale, weapon.scale, weapon.scale);
+
 	const Matrix weaponWorld = cameraWorld
 		* Matrix::Translation(weapon.offset)
-		* Matrix::Scaling(weapon.scale);
+		* Matrix::RotationY(weapon.yawDegrees * PI / 180.0f)
+		* Matrix::Scaling(weaponScale);
 
 	for (size_t i = 0; i < weapon.meshes.size(); i++)
 	{

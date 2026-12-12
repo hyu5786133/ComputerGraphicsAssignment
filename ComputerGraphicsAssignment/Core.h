@@ -146,6 +146,11 @@ public:
 	// Functionality to set common draw functionality (slide 71)
 	void beginRenderPass();
 
+	// Clear only the depth buffer again (used before drawing the first person
+	// weapon, so the weapon sorts correctly against itself but not against the
+	// level)
+	void clearDepth();
+
 	// Copy CPU data into a GPU resource through a staging buffer (slides 8 - 13)
 	void uploadResource(ID3D12Resource* dstResource, const void* data, unsigned int size,
 		D3D12_RESOURCE_STATES targetState, D3D12_PLACED_SUBRESOURCE_FOOTPRINT* texFootprint = NULL);

@@ -52,8 +52,17 @@ public:
 	bool reloading = false;
 
 	// model units -> world units, and where the weapon sits relative to the eye
-	float scale = 0.014f;
-	Vec3 offset = Vec3(0.20f, -0.15f, 0.55f);
+	// The model is about 92 units long, so this scale makes it roughly a metre
+	// long in world units, sitting 20cm in front of the eye and a little to the
+	// right of centre, like a normal first person view
+	float scale = 0.013f;
+	Vec3 offset = Vec3(0.15f, 0.0f, 0.20f);
+
+	// The model is authored left handed, so I mirrored it. Flipping it on
+	// X swaps which hand is on the grip, which is sometimes needed for models
+	// exported from the other side.
+	bool mirrorX = true;
+	float yawDegrees = 0.0f;
 
 private:
 	Animation animation;

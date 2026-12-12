@@ -500,6 +500,11 @@ void Core::beginRenderPass()
 	getCommandList()->SetDescriptorHeaps(1, heaps);
 }
 
+void Core::clearDepth()
+{
+	getCommandList()->ClearDepthStencilView(dsvHandle, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, NULL);
+}
+
 void Core::finishFrame()
 {
 	unsigned int frameIndex = swapchain->GetCurrentBackBufferIndex();
