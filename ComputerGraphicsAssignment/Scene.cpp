@@ -179,6 +179,61 @@ bool Scene::init(Core* core, ShaderManager& shaderManager)
 		characters.push_back(std::move(character));
 	}
 
+	// --- the first person weapon ----------------------------------------------
+	crosshairVertexShader = shaderManager.get("crosshairVS", "CrosshairShader.txt", "VS", "vs_5_0");
+	crosshairPixelShader = shaderManager.get("crosshairPS", "CrosshairShader.txt", "PS", "ps_5_0");
+
+	if (crosshairVertexShader == nullptr || crosshairPixelShader == nullptr)
+		return false;
+
+	// The crosshair shaders do not read any matrices (the geometry is already in
+	// clip space), so the compiler strips their cbuffer and there is nothing to
+	// reflect. No constant buffer needs binding for them.
+	if (!crosshairVertexShader->reflect(core, MAX_DRAW_CALLS, false))
+		return false;
+
+	if (!crosshairPixelShader->reflect(core, MAX_DRAW_CALLS, true))
+		return false;
+
+	// The crosshair is a thin cross built straight in clip space: the four arms
+	// are screen aligned, so no camera matrix is needed
+	{
+		const float armLength = 0.05f;		// in clip space, so a fraction of the screen
+		const float armWidth = 0.005f;
+		const float gap = 0.012f;
+
+		std::vector<STATIC_VERTEX> vertices;
+		std::vector<unsigned int> indices;
+
+		auto quad = [&](float x0, float y0, float x1, float y1)
+		{
+			const unsigned int base = (unsigned int)vertices.size();
+
+			vertices.push_back(GeneralMesh::addVertex(Vec3(x0, y0, 0), Vec3(0, 0, -1), 0, 0));
+			vertices.push_back(GeneralMesh::addVertex(Vec3(x1, y0, 0), Vec3(0, 0, -1), 1, 0));
+			vertices.push_back(GeneralMesh::addVertex(Vec3(x1, y1, 0), Vec3(0, 0, -1), 1, 1));
+			vertices.push_back(GeneralMesh::addVertex(Vec3(x0, y1, 0), Vec3(0, 0, -1), 0, 1));
+
+			indices.push_back(base + 0); indices.push_back(base + 1); indices.push_back(base + 2);
+			indices.push_back(base + 0); indices.push_back(base + 2); indices.push_back(base + 3);
+		};
+
+		// horizontal arms (left and right of the gap)
+		quad(-armLength, -armWidth, -gap, armWidth);
+		quad(gap, -armWidth, armLength, armWidth);
+
+		// vertical arms (above and below the gap)
+		quad(-armWidth, gap, armWidth, armLength);
+		quad(-armWidth, -armLength, armWidth, -gap);
+
+		crosshair.init(core, vertices, indices);
+	}
+
+	weaponLoaded = weapon.init(core, textureManager, "Models/Carbine.gem", &flatNormalMap);
+
+	if (!weaponLoaded)
+		return false;
+
 	// --- pipeline states -------------------------------------------------------
 	psos.createPSO(core, "Mesh", meshVertexShader->blob, meshPixelShader->blob, plane.inputLayoutDesc);
 	psos.createPSO(core, "Instanced", instancedVertexShader->blob, meshPixelShader->blob, plane.inputLayoutDesc);
@@ -188,6 +243,14 @@ bool Scene::init(Core* core, ShaderManager& shaderManager)
 		psos.createPSO(core, "Animated", animatedVertexShader->blob, meshPixelShader->blob,
 			characters[0]->model->meshes[0].inputLayoutDesc);
 	}
+
+	// the weapon is skinned like a character, but drawn with depth off so it
+	// never pokes through the level geometry
+	psos.createPSO(core, "Weapon", animatedVertexShader->blob, meshPixelShader->blob,
+		weapon.meshes[0].inputLayoutDesc, false);
+
+	psos.createPSO(core, "Crosshair", crosshairVertexShader->blob, crosshairPixelShader->blob,
+		crosshair.inputLayoutDesc, false);
 
 	// the sky is drawn first with depth off, so the level always draws over it
 	psos.createPSO(core, "Sky", skyVertexShader->blob, skyPixelShader->blob, plane.inputLayoutDesc, false);
@@ -559,11 +622,31 @@ void Scene::update(float dt, Window& win)
 
 void Scene::updateShooting(Window& win, float dt)
 {
+	// The view matrix is a rotation plus a translation, so its inverse is the
+	// camera's own transform: the transpose of its rotation, with the camera
+	// position as the translation. (Building it directly avoids relying on the
+	// general matrix inverse for the weapon.)
+	cameraWorld.m[0] = view.m[0];  cameraWorld.m[1] = view.m[4];  cameraWorld.m[2] = view.m[8];   cameraWorld.m[3] = cameraPosition.x;
+	cameraWorld.m[4] = view.m[1];  cameraWorld.m[5] = view.m[5];  cameraWorld.m[6] = view.m[9];   cameraWorld.m[7] = cameraPosition.y;
+	cameraWorld.m[8] = view.m[2];  cameraWorld.m[9] = view.m[6];  cameraWorld.m[10] = view.m[10]; cameraWorld.m[11] = cameraPosition.z;
+	cameraWorld.m[12] = 0.0f;      cameraWorld.m[13] = 0.0f;      cameraWorld.m[14] = 0.0f;       cameraWorld.m[15] = 1.0f;
+
+	// the weapon animation keeps running whatever else is happening
+	weapon.update(dt);
+
+	// reload on R
+	if (keyPressed(win, 'R'))
+		weapon.reload();
+
+	if (health <= 0.0f)
+		return;
+
 	const bool mouseDown = win.mouseButtons[0];
-	const bool clicked = mouseDown && !mouseWasDown;
 	mouseWasDown = mouseDown;
 
-	if (!clicked || health <= 0.0f)
+	// fire: the weapon's own cooldown limits the rate, so holding the button
+	// keeps firing like an automatic
+	if (!mouseDown || !weapon.fire())
 		return;
 
 
@@ -708,6 +791,44 @@ void Scene::drawCharacters(Core* core)
 	}
 }
 
+void Scene::drawWeapon(Core* core)
+{
+	if (!weaponLoaded)
+		return;
+
+	psos.bind(core, "Weapon");
+
+	// The weapon lives in camera space: it is the camera's own transform with a
+	// small offset, so it stays in the corner of the screen wherever the player
+	// looks
+	const Matrix weaponWorld = cameraWorld
+		* Matrix::Translation(weapon.offset)
+		* Matrix::Scaling(weapon.scale);
+
+	for (size_t i = 0; i < weapon.meshes.size(); i++)
+	{
+		animatedVertexShader->update("animatedMeshBuffer", "W", &weaponWorld);
+		animatedVertexShader->update("animatedMeshBuffer", "VP", &viewProjection);
+		animatedVertexShader->update("animatedMeshBuffer", "bones", weapon.boneMatrices());
+		animatedVertexShader->apply(core);
+
+		const MeshMaterial& material = weapon.materials[i];
+
+		meshPixelShader->bindTexture(core, 2, material.albedo == nullptr ? -1 : material.albedo->heapOffset);
+		meshPixelShader->bindTexture(core, 3, material.normalMap == nullptr ? -1 : material.normalMap->heapOffset);
+
+		weapon.meshes[i].draw(core);
+	}
+}
+
+void Scene::drawCrosshair(Core* core)
+{
+	psos.bind(core, "Crosshair");
+
+	// the geometry is already in clip space, so no constant buffer is needed
+	crosshair.draw(core);
+}
+
 void Scene::draw(Core* core)
 {
 	core->beginRenderPass();
@@ -758,4 +879,8 @@ void Scene::draw(Core* core)
 
 	// --- characters ------------------------------------------------------------------
 	drawCharacters(core);
+
+	// --- first person weapon and crosshair, on top of everything ----------------------
+	drawWeapon(core);
+	drawCrosshair(core);
 }

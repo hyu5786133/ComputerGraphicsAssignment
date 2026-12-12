@@ -172,6 +172,7 @@
     <ClInclude Include="TextureManager.h" />
     <ClInclude Include="Timer.h" />
     <ClInclude Include="Triangle.h" />
+    <ClInclude Include="Weapon.h" />
     <ClInclude Include="Window.h" />
   </ItemGroup>
   <ItemGroup>
@@ -181,6 +182,7 @@
     <Text Include="MeshShader.txt" />
     <None Include="Level.txt" />
     <Text Include="SkyShader.txt" />
+    <Text Include="CrosshairShader.txt" />
     <Text Include="PixelShader.txt" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

@@ -21,6 +21,7 @@
 #include "ShaderManager.h"
 #include "Texture.h"
 #include "TextureManager.h"
+#include "Weapon.h"
 #include "Window.h"
 
 // ---------------------------------------------------------------------------
@@ -56,6 +57,9 @@ public:
 	float playerHealth() const { return health; }
 	int aliveEnemies() const { return livingEnemies; }
 	int characterCount() const { return (int)characters.size(); }
+	int ammoInMagazine() const { return weaponLoaded ? weapon.ammo : 0; }
+	int ammoInReserve() const { return weaponLoaded ? weapon.reserveAmmo : 0; }
+	bool weaponReloading() const { return weaponLoaded ? weapon.reloading : false; }
 	const Vec3& playerPosition() const { return player.getPosition(); }
 
 private:
@@ -73,6 +77,8 @@ private:
 
 	void drawSky(Core* core);
 	void drawCharacters(Core* core);
+	void drawWeapon(Core* core);
+	void drawCrosshair(Core* core);
 
 	// Player shooting: a ray through the middle of the screen
 	void updateShooting(Window& win, float dt);
@@ -107,6 +113,16 @@ private:
 	// --- characters -------------------------------------------------------
 	std::map<std::string, std::unique_ptr<CharacterModel>> characterModels;
 	std::vector<std::unique_ptr<Character>> characters;
+
+	// --- first person weapon ------------------------------------------------
+	Weapon weapon;
+	bool weaponLoaded = false;
+	Matrix cameraWorld;
+
+	// crosshair: a small cross in clip space, drawn on top of everything
+	GeneralMesh crosshair;
+	Shader* crosshairVertexShader = nullptr;
+	Shader* crosshairPixelShader = nullptr;
 
 	// --- player -----------------------------------------------------------
 	Player player;

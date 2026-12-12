@@ -16,7 +16,7 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 	PSTR lpCmdLine, int nCmdShow)
 {
 	Window win;
-	win.create(1024, 640, "My Window", 1.0f, false);
+	win.create(1920, 1080, "My Window", 1.0f, false);
 
 	Core core;
 	core.init(win.hwnd, win.width, win.height);
@@ -67,6 +67,8 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 		// what the state machine is doing (and it is easy to screenshot)
 		const std::string title = "My Window - HP " + std::to_string((int)scene.playerHealth())
 			+ " | enemies " + std::to_string(scene.aliveEnemies()) + "/" + std::to_string(scene.characterCount())
+			+ " | ammo " + std::to_string(scene.ammoInMagazine()) + "/" + std::to_string(scene.ammoInReserve())
+			+ (scene.weaponReloading() ? " RELOADING" : "")
 			+ " | " + std::to_string((int)framesPerSecond) + " fps"
 			+ " | pos " + std::to_string((int)scene.playerPosition().x)
 			+ "," + std::to_string((int)scene.playerPosition().y)
@@ -81,6 +83,5 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 
 	return 0;
 }
-
 
 
