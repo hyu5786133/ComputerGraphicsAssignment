@@ -275,6 +275,19 @@ bool Scene::init(Core* core, ShaderManager& shaderManager)
 		weapon.meshes[0].inputLayoutDesc, true,
 		weapon.mirrorX ? D3D12_CULL_MODE_FRONT : D3D12_CULL_MODE_BACK);
 
+	// shadow casters: the same vertex shaders, but only depth is bound, so the
+	// pipelines have no render target and no pixel shader at all
+	psos.createPSO(core, "ShadowMesh", meshVertexShader->blob, nullptr,
+		plane.inputLayoutDesc, true, D3D12_CULL_MODE_NONE, false, true);
+	psos.createPSO(core, "ShadowInstanced", instancedVertexShader->blob, nullptr,
+		plane.inputLayoutDesc, true, D3D12_CULL_MODE_NONE, false, true);
+
+	if (!characters.empty())
+	{
+		psos.createPSO(core, "ShadowAnimated", animatedVertexShader->blob, nullptr,
+			characters[0]->model->meshes[0].inputLayoutDesc, true, D3D12_CULL_MODE_NONE, false, true);
+	}
+
 	// the HUD is drawn over everything, with alpha blending
 	psos.createPSO(core, "Overlay", overlayVertexShader->blob, overlayPixelShader->blob,
 		overlay.inputLayoutDesc, false, D3D12_CULL_MODE_NONE, true);
@@ -1115,7 +1128,118 @@ void Scene::updateLighting(Core* core, Shader* pixelShader)
 	pixelShader->update("lightingBuffer", "lightDirection", &lightDirection);
 	pixelShader->update("lightingBuffer", "lightColour", &lightColour);
 	pixelShader->update("lightingBuffer", "cameraPosition", &lightCamera);
+
+	// the sky shader has no shadow term, so only the lit shaders get the matrix
+	if (pixelShader == meshPixelShader)
+	{
+		pixelShader->update("lightingBuffer", "lightViewProjection", &lightViewProjection);
+	}
+
 	pixelShader->apply(core);
+
+	// the shadow map is the same for every lit draw, so it is bound once here
+	if (pixelShader == meshPixelShader && core->shadowSrvOffset >= 0)
+	{
+		meshPixelShader->bindTexture(core, 4, core->shadowSrvOffset);
+	}
+}
+
+void Scene::updateShadowMatrix()
+{
+	// A directional light has no position, so the shadow camera is placed far
+	// behind the player along the light direction and looks back at them. The
+	// orthographic box is fitted around the player rather than the whole level,
+	// which keeps the texels small enough for a 2048 map.
+	const Vec3 lightDirection = Vec3(level.lightDirection.x, level.lightDirection.y,
+		level.lightDirection.z).normalize();
+
+	// follow the player, snapped to whole metres so the shadow edges do not
+	// crawl when the camera moves
+	const Vec3 target = Vec3(floorf(cameraPosition.x), 0.0f, floorf(cameraPosition.z));
+
+	const Vec3 eye = target + lightDirection * 90.0f;
+	const Vec3 up = (fabsf(lightDirection.y) > 0.95f) ? Vec3(0, 0, 1) : Vec3(0, 1, 0);
+
+	const Matrix view = Matrix::LookAt(eye, target, up);
+
+	// orthographic box: 80 m across, 200 m deep
+	const float halfWidth = 40.0f;
+	const float nearPlane = 1.0f;
+	const float farPlane = 220.0f;
+
+	Matrix projection = Matrix();
+	projection.m[0] = 1.0f / halfWidth;
+	projection.m[5] = 1.0f / halfWidth;
+	projection.m[10] = 1.0f / (farPlane - nearPlane);
+	// z = -near maps to 0 and z = -far maps to 1, which is what the depth
+	// buffer and the comparison in the shader expect
+	projection.m[14] = nearPlane / (farPlane - nearPlane);
+	projection.m[15] = 1.0f;
+
+	lightViewProjection = projection * view;
+}
+
+void Scene::drawShadowMap(Core* core)
+{
+	core->beginShadowPass();
+
+	// the ground casts too, so a hill shades the valley behind it
+	psos.bind(core, "ShadowMesh");
+	meshVertexShader->update("staticMeshBuffer", "W", &planeWorld);
+	meshVertexShader->update("staticMeshBuffer", "VP", &lightViewProjection);
+	meshVertexShader->apply(core);
+	plane.draw(core);
+
+	// every instanced prop and tree
+	psos.bind(core, "ShadowInstanced");
+
+	for (std::unique_ptr<ModelGroup>& group : modelGroups)
+	{
+		if (group->transforms.empty())
+			continue;
+
+		Matrix instanceUpload[MAX_INSTANCES];
+
+		for (unsigned int i = 0; i < MAX_INSTANCES; i++)
+		{
+			instanceUpload[i] = (i < group->transforms.size()) ? group->transforms[i] : Matrix();
+		}
+
+		for (size_t i = 0; i < group->meshes.size(); i++)
+		{
+			instancedVertexShader->update("staticMeshBuffer", "VP", &lightViewProjection);
+			instancedVertexShader->update("staticMeshBuffer", "instances", instanceUpload);
+			instancedVertexShader->apply(core);
+
+			group->meshes[i].drawInstanced(core, (unsigned int)group->transforms.size());
+		}
+	}
+
+	// the soldiers, skinned as usual
+	if (!characters.empty())
+	{
+		psos.bind(core, "ShadowAnimated");
+
+		for (std::unique_ptr<Character>& character : characters)
+		{
+			if (character->model == nullptr)
+				continue;
+
+			const Matrix world = character->world();
+
+			for (size_t i = 0; i < character->model->meshes.size(); i++)
+			{
+				animatedVertexShader->update("animatedMeshBuffer", "W", &world);
+				animatedVertexShader->update("animatedMeshBuffer", "VP", &lightViewProjection);
+				animatedVertexShader->update("animatedMeshBuffer", "bones", character->boneMatrices());
+				animatedVertexShader->apply(core);
+
+				character->model->meshes[i].draw(core);
+			}
+		}
+	}
+
+	core->endShadowPass();
 }
 
 void Scene::drawSky(Core* core)
@@ -1372,6 +1496,10 @@ void Scene::drawOverlay(Core* core)
 
 void Scene::draw(Core* core)
 {
+	// depth from the light first, then the camera view that reads it
+	updateShadowMatrix();
+	drawShadowMap(core);
+
 	core->beginRenderPass();
 
 	// --- sky first, with depth off ------------------------------------------

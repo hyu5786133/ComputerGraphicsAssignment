@@ -119,6 +119,10 @@ private:
 	void updateLighting(Core* core, Shader* pixelShader);
 
 	void drawSky(Core* core);
+
+	// One shadow map for the whole frame, fitted around the player
+	void updateShadowMatrix();
+	void drawShadowMap(Core* core);
 	void drawCharacters(Core* core);
 	void drawEnemyWeapons(Core* core);
 	void drawWeapon(Core* core);
@@ -208,6 +212,9 @@ private:
 	Matrix view;
 	Matrix projection;
 	Matrix viewProjection;
+
+	// World space -> shadow map, refitted every frame around the player
+	Matrix lightViewProjection;
 
 	// Lighting, in the pixel shader's constant buffer
 	Vec4 lightDirection;

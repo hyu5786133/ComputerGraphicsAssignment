@@ -1,4 +1,5 @@
-// Mesh shader: transforms, then a textured, normal mapped and lit pixel shader.
+// Mesh shader: transforms, then a textured, normal mapped and shadowed pixel
+// shader.
 //
 // Matrix convention: our C++ Matrix stores rows consecutively and multiplies
 // column vectors (matrix * vector). An HLSL float4x4 in a constant buffer is
@@ -20,12 +21,22 @@ cbuffer lightingBuffer : register(b0)
     float4 lightDirection;  // xyz: direction towards the light, w: unused
     float4 lightColour;     // rgb: light colour, a: intensity
     float4 cameraPosition;  // xyz: camera in world space, w: ambient strength
+    float4x4 lightViewProjection;   // world space -> shadow map clip space
 };
 
-// Material textures: albedo at t0, tangent space normal map at t1
+// Material textures: albedo at t0, tangent space normal map at t1, and the
+// shadow map depth at t2
 Texture2D tex : register(t0);
 Texture2D normalTex : register(t1);
+Texture2D<float> shadowMap : register(t2);
+
 SamplerState samplerLinear : register(s0);
+SamplerState samplerClamp : register(s1);
+
+// How much of one texel of the shadow map, and how far towards the light a
+// surface is pushed before it is compared, to stop a surface shadowing itself
+static const float SHADOW_TEXEL = 1.0 / 2048.0;
+static const float SHADOW_BIAS = 0.0035;
 
 struct VS_INPUT
 {
@@ -61,6 +72,38 @@ PS_INPUT VS(VS_INPUT input)
 
     output.TexCoords = input.TexCoords;
     return output;
+}
+
+// 3x3 percentage closer filtering: compare nine neighbouring depth samples and
+// average the results, which turns the hard shadow edge into a soft one
+float ShadowFactor(float3 worldPosition, float3 normal, float3 lightDirection)
+{
+    // push the sample point along the surface normal, so a lit surface does not
+    // shadow itself because of depth precision
+    const float3 biased = worldPosition + normal * 0.35;
+
+    const float4 lightSpace = mul(float4(biased, 1.0), lightViewProjection);
+    const float3 projected = lightSpace.xyz / lightSpace.w;
+
+    // outside the shadow map: assume lit
+    if (projected.x < -1.0 || projected.x > 1.0 || projected.y < -1.0 || projected.y > 1.0)
+        return 1.0;
+
+    // clip space to texture space, y flipped because textures go down
+    const float2 uv = float2(projected.x * 0.5 + 0.5, 0.5 - projected.y * 0.5);
+
+    float lit = 0.0;
+
+    for (int y = -1; y <= 1; ++y)
+    {
+        for (int x = -1; x <= 1; ++x)
+        {
+            const float stored = shadowMap.Sample(samplerClamp, uv + float2(x, y) * SHADOW_TEXEL);
+            lit += (projected.z - SHADOW_BIAS <= stored) ? 1.0 : 0.0;
+        }
+    }
+
+    return lit / 9.0;
 }
 
 // Sample the albedo, apply the normal map, then light the result with one
@@ -100,8 +143,12 @@ float4 PS(PS_INPUT input) : SV_Target0
     float3 L = normalize(lightDirection.xyz);
     float NdotL = saturate(dot(worldNormal, L));
 
+    // The sun is the only shadow caster, so only the diffuse term is occluded;
+    // the ambient term stays, because it stands in for the sky
+    const float shadow = ShadowFactor(input.WorldPos, N, L);
+
     float3 light = lightColour.rgb * lightColour.a;
-    float3 diffuse = albedo.rgb * light * NdotL;
+    float3 diffuse = albedo.rgb * light * NdotL * shadow;
     float3 ambient = albedo.rgb * cameraPosition.w;
 
     return float4(diffuse + ambient, 1.0);
