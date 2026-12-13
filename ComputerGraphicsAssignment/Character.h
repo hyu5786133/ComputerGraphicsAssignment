@@ -51,6 +51,10 @@ struct CharacterModel
 	// lower than the bind pose), so the model is lifted by this much, in model
 	// units, when it is drawn
 	float groundOffset = 0.0f;
+
+	// Bone the character holds a weapon with (found by name, e.g.
+	// "mixamorig:RightHand"); -1 when the model has no hand bone
+	int rightHandBone = -1;
 };
 
 // Pick the first candidate clip that exists and is not broken
@@ -204,6 +208,20 @@ public:
 
 	Matrix* boneMatrices() { return controller.boneMatrices(); }
 
+	// Posed transform of the right hand, in the model's own space. The matrices
+	// the shader uses are skinning matrices (posed * inverse bind), so the hand's
+	// real pose is that skinning matrix times the bind pose again.
+	Matrix rightHandPose() const
+	{
+		if (model == nullptr || model->rightHandBone < 0)
+			return Matrix::Identity();
+
+		const Matrix& skinning = const_cast<AnimationController&>(controller).boneMatrices()[model->rightHandBone];
+		const Matrix bindPose = model->animation.skeleton.bones[model->rightHandBone].offset.invert();
+
+		return skinning * bindPose;
+	}
+
 	const std::string& stateName() const { return controller.currentStateName(); }
 
 	CharacterModel* model = nullptr;
@@ -222,6 +240,10 @@ public:
 	float moveSpeed = 3.0f;
 	float attackDamage = 12.0f;
 	float attackInterval = 1.6f;
+
+	// how much room this character needs, so two of them do not stand inside
+	// each other (world units, in the XZ plane)
+	float separationRadius = 0.55f;
 	float attackTimer = 0.0f;
 
 	// the clip name picked from the model's own animation list

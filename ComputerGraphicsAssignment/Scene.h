@@ -37,6 +37,29 @@
 // shoots back with the left mouse button.
 // ---------------------------------------------------------------------------
 
+// A weapon that is rigidly attached to a character's hand.
+//
+// The first person weapon models include the arms, so the meshes that only use
+// arm bones are dropped when the weapon is loaded for an enemy: what is left is
+// the gun on its own. Every gun part is weighted to the same "Gun_Bone", so the
+// whole weapon can be drawn in its bind pose and placed with a single matrix.
+struct EnemyWeapon
+{
+	std::vector<GeneralMesh> meshes;
+	std::vector<MeshMaterial> materials;
+
+	// The weapon keeps its own skeleton and plays its idle clip, so the gun is
+	// drawn in the same pose the first person view uses (its raw bind pose has the
+	// arms out, which points the barrel the wrong way)
+	Animation animation;
+	AnimationController controller;
+
+	// The weapon model's own right hand inverse bind matrix. It maps a point from
+	// the model's space into its hand space, which is exactly the mapping needed
+	// to put the gun into another character's hand.
+	Matrix handSpace = Matrix::Identity();
+};
+
 // One model file, loaded once and drawn N times with instancing
 struct ModelGroup
 {
@@ -63,6 +86,17 @@ public:
 	bool weaponReloading() const { return weaponLoaded ? weapon.reloading : false; }
 	const Vec3& playerPosition() const { return player.getPosition(); }
 
+	// Temporary: the enemy weapon grip values, shown in the window title while
+	// they are being lined up
+	std::string gripDebugString() const
+	{
+		char buffer[160];
+		sprintf_s(buffer, "grip %.1f %.1f %.1f r %.0f %.0f %.0f s %.2f",
+			gripTranslation.x, gripTranslation.y, gripTranslation.z,
+			gripYawDegrees, gripPitchDegrees, gripRollDegrees, gripScale);
+		return std::string(buffer);
+	}
+
 private:
 	void drawMesh(Core* core, GeneralMesh& mesh, const Matrix& world, const MeshMaterial& material);
 
@@ -72,14 +106,25 @@ private:
 	// Loads an animated model file once; the characters share the result
 	CharacterModel* loadCharacterModel(Core* core, const std::string& filename);
 
+	// Loads the gun half of a first person weapon model, for the enemies
+	bool loadEnemyWeapon(Core* core, const std::string& filename);
+
 	bool keyPressed(Window& win, int key);
 
 	void updateLighting(Core* core, Shader* pixelShader);
 
 	void drawSky(Core* core);
 	void drawCharacters(Core* core);
+	void drawEnemyWeapons(Core* core);
 	void drawWeapon(Core* core);
 	void drawOverlay(Core* core);
+
+	// Pushes characters apart so they do not stack up on one spot
+	void separateCharacters();
+
+	// Grip tweak for the weapon in an enemy's hand, adjustable at run time so it
+	// can be lined up by eye
+	Matrix gripMatrix() const;
 
 	// Player shooting: a ray through the middle of the screen
 	void updateShooting(Window& win, float dt);
@@ -115,6 +160,21 @@ private:
 	std::map<std::string, std::unique_ptr<CharacterModel>> characterModels;
 	std::vector<std::unique_ptr<Character>> characters;
 
+	// the gun the enemies carry, and a block of identity bone matrices used to
+	// draw it in its bind pose
+	std::unique_ptr<EnemyWeapon> enemyWeapon;
+	Matrix identityBones[256];
+
+	// The grip tweak, in the weapon model's hand space. The weapon model is in
+	// centimetre-ish units, so the translation is in those units. Adjustable with
+	// the arrow keys at run time to line the gun up with the hand.
+	Vec3 gripTranslation = Vec3(0.0f, 0.0f, 0.0f);
+	Vec3 gripTranslationDefault = Vec3(0.0f, 0.0f, 0.0f);	// measured from the model
+	float gripYawDegrees = 90.0f;
+	float gripPitchDegrees = 0.0f;
+	float gripRollDegrees = 90.0f;
+	float gripScale = 1.0f;
+
 	// --- first person weapon ------------------------------------------------
 	Weapon weapon;
 	bool weaponLoaded = false;
@@ -125,6 +185,7 @@ private:
 	Shader* overlayVertexShader = nullptr;
 	Shader* overlayPixelShader = nullptr;
 	float damageFlash = 0.0f;
+	float hitFlash = 0.0f;		// crosshair hit marker
 
 	// --- player -----------------------------------------------------------
 	Player player;

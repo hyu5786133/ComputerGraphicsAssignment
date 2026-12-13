@@ -20,9 +20,17 @@ static const float SKY_SIZE = 200.0f;
 
 static const unsigned int ANIMATION_MAX_DRAW_CALLS = 64;
 
+// Fine tuning applied after the gun is put in the hand. The weapon model was
+// authored in the same units and with the same hand bone names, so this only
+// nudges the gun into the palm.
+static const Matrix GRIP_OFFSET = Matrix::Identity();
+
 // Player and combat tuning
 static const float SHOT_RANGE = 60.0f;
 static const float PLAYER_MAX_HEALTH = 100.0f;
+
+// how close a character is allowed to get to the camera
+static const float PLAYER_RADIUS = 0.6f;
 static const float RESPAWN_DELAY = 2.5f;
 
 static_assert(sizeof(STATIC_VERTEX) == sizeof(GEMLoader::GEMStaticVertex),
@@ -207,6 +215,14 @@ bool Scene::init(Core* core, ShaderManager& shaderManager)
 	if (!weaponLoaded)
 		return false;
 
+	// The same model, minus the arms, becomes the gun the enemies carry
+	if (!loadEnemyWeapon(core, "Models/Carbine.gem"))
+		return false;
+
+	// The gun is drawn in its bind pose, which is what identity bone matrices do
+	for (int i = 0; i < 256; i++)
+		identityBones[i] = Matrix::Identity();
+
 	// --- pipeline states -------------------------------------------------------
 	psos.createPSO(core, "Mesh", meshVertexShader->blob, meshPixelShader->blob, plane.inputLayoutDesc);
 	psos.createPSO(core, "Instanced", instancedVertexShader->blob, meshPixelShader->blob, plane.inputLayoutDesc);
@@ -301,6 +317,221 @@ static void measureClip(Animation& animation, const std::string& clip,
 		height = hi - lo;
 		minY = lo;
 	}
+}
+
+// Find the index of the bone a character holds a weapon with, by name
+static int findRightHandBone(const Animation& animation)
+{
+	for (size_t i = 0; i < animation.skeleton.bones.size(); i++)
+	{
+		std::string name = animation.skeleton.bones[i].name;
+
+		// the models prefix their bones ("mixamorig:RightHand", "Angry:RightHand")
+		const size_t colon = name.find_last_of(':');
+		if (colon != std::string::npos)
+			name = name.substr(colon + 1);
+
+		std::string lower;
+		for (char c : name)
+			lower.push_back((char)tolower(c));
+
+		if (lower == "righthand")
+			return (int)i;
+	}
+
+	return -1;
+}
+
+// Is this bone part of an arm or a hand? Used to tell the arms in a first person
+// weapon model apart from the gun itself.
+static bool isArmBone(const std::string& boneName)
+{
+	std::string lower;
+	for (char c : boneName)
+		lower.push_back((char)tolower(c));
+
+	static const char* armParts[] = { "arm", "hand", "shoulder", "thumb", "index", "middle", "ring", "pinky" };
+
+	for (const char* part : armParts)
+	{
+		if (lower.find(part) != std::string::npos)
+			return true;
+	}
+
+	return false;
+}
+
+bool Scene::loadEnemyWeapon(Core* core, const std::string& filename)
+{
+	std::ifstream test(filename, std::ios::binary);
+	if (!test.good())
+		return false;
+
+	GEMLoader::GEMModelLoader loader;
+	std::vector<GEMLoader::GEMMesh> gemMeshes;
+	GEMLoader::GEMAnimation gemAnimation;
+	loader.load(filename, gemMeshes, gemAnimation);
+
+	if (gemMeshes.empty())
+		return false;
+
+	auto result = std::make_unique<EnemyWeapon>();
+	std::vector<size_t> keptMeshes;
+
+	for (size_t i = 0; i < gemMeshes.size(); i++)
+	{
+		// Which bones does this mesh use? A mesh that is only weighted to arm and
+		// hand bones IS the arms, and is skipped: the enemy already has arms.
+		// A mesh belongs to the arms when the bone with the largest weight is an
+		// arm bone for nearly every vertex. Counting the dominant bone instead of
+		// any influence means a stray "Root" weight does not keep the arms.
+		size_t armVertices = 0;
+
+		for (const GEMLoader::GEMAnimatedVertex& v : gemMeshes[i].verticesAnimated)
+		{
+			int dominant = -1;
+			float best = 0.0f;
+
+			for (int b = 0; b < 4; b++)
+			{
+				if (v.boneWeights[b] <= best)
+					continue;
+
+				best = v.boneWeights[b];
+				dominant = v.bonesIDs[b];
+			}
+
+			if (dominant >= 0 && dominant < (int)gemAnimation.bones.size()
+				&& isArmBone(gemAnimation.bones[dominant].name))
+			{
+				armVertices++;
+			}
+		}
+
+		const bool armsOnly = !gemMeshes[i].verticesAnimated.empty()
+			&& armVertices * 10 >= gemMeshes[i].verticesAnimated.size() * 9;
+
+		if (armsOnly)
+			continue;
+
+		std::vector<ANIMATED_VERTEX> vertices(gemMeshes[i].verticesAnimated.size());
+
+		if (!vertices.empty())
+		{
+			memcpy(&vertices[0], &gemMeshes[i].verticesAnimated[0],
+				vertices.size() * sizeof(ANIMATED_VERTEX));
+		}
+
+		keptMeshes.push_back(i);
+		const size_t index = result->meshes.size();
+		result->meshes.resize(index + 1);
+		result->meshes[index].init(core, vertices, gemMeshes[i].indices);
+		result->materials.push_back(loadMaterial(core, textureManager, gemMeshes[i].material, &flatNormalMap));
+	}
+
+	if (result->meshes.empty())
+		return false;
+
+	// The inverse bind matrix of the weapon model's own right hand. Applying it
+	// puts the gun in "hand space", so it can then be moved by any other hand.
+	for (size_t i = 0; i < gemAnimation.bones.size(); i++)
+	{
+		const std::string& name = gemAnimation.bones[i].name;
+		const size_t colon = name.find_last_of(':');
+		const std::string shortName = (colon == std::string::npos) ? name : name.substr(colon + 1);
+
+		std::string lower;
+		for (char c : shortName)
+			lower.push_back((char)tolower(c));
+
+		if (lower == "righthand")
+		{
+			memcpy(&result->handSpace, &gemAnimation.bones[i].offset, 16 * sizeof(float));
+			break;
+		}
+	}
+
+	// The weapon's own skeleton, so it can be posed with its idle clip
+	for (size_t i = 0; i < gemAnimation.bones.size(); i++)
+	{
+		Bone bone;
+		bone.name = gemAnimation.bones[i].name;
+		memcpy(&bone.offset, &gemAnimation.bones[i].offset, 16 * sizeof(float));
+		bone.parentIndex = gemAnimation.bones[i].parentIndex;
+		result->animation.skeleton.bones.push_back(bone);
+	}
+
+	memcpy(&result->animation.skeleton.globalInverse, &gemAnimation.globalInverse, 16 * sizeof(float));
+
+	for (size_t i = 0; i < gemAnimation.animations.size(); i++)
+	{
+		const GEMLoader::GEMAnimationSequence& gemSequence = gemAnimation.animations[i];
+
+		AnimationSequence sequence;
+		sequence.ticksPerSecond = gemSequence.ticksPerSecond;
+
+		for (size_t f = 0; f < gemSequence.frames.size(); f++)
+		{
+			const GEMLoader::GEMAnimationFrame& gemFrame = gemSequence.frames[f];
+
+			AnimationFrame frame;
+
+			for (size_t b = 0; b < gemFrame.positions.size(); b++)
+			{
+				Vec3 position;
+				Vec3 boneScale;
+				Quaternion rotation;
+
+				memcpy(&position, &gemFrame.positions[b], sizeof(Vec3));
+				memcpy(&rotation, &gemFrame.rotations[b], sizeof(Quaternion));
+				memcpy(&boneScale, &gemFrame.scales[b], sizeof(Vec3));
+
+				frame.positions.push_back(position);
+				frame.rotations.push_back(rotation);
+				frame.scales.push_back(boneScale);
+			}
+
+			sequence.frames.push_back(frame);
+		}
+
+		result->animation.animations.insert({ gemSequence.name, sequence });
+	}
+
+	// the same idle pose the first person weapon uses
+	result->controller.init(&result->animation);
+
+	const std::string idleClip = findClip(result->animation, { "04 idle", "idle" });
+
+	if (!idleClip.empty())
+		result->controller.addState("Idle", idleClip);
+
+	// Centre the gun in the hand: the average of the gun's vertices, transformed
+	// into the weapon model's hand space, is where the gun "is" relative to the
+	// hand it was authored with. Translating by the negative of that puts the
+	// middle of the gun in the enemy's palm.
+	{
+		Vec3 sum(0.0f, 0.0f, 0.0f);
+		size_t count = 0;
+
+		for (const size_t meshIndex : keptMeshes)
+		{
+			for (const GEMLoader::GEMAnimatedVertex& v : gemMeshes[meshIndex].verticesAnimated)
+			{
+				sum = sum + result->handSpace.mulPoint(Vec3(v.position.x, v.position.y, v.position.z));
+				count++;
+			}
+		}
+
+		if (count > 0)
+		{
+			const Vec3 centre = sum * (1.0f / (float)count);
+			gripTranslationDefault = Vec3(-centre.x, -centre.y, -centre.z);
+		}
+	}
+
+	enemyWeapon = std::move(result);
+
+	return true;
 }
 
 CharacterModel* Scene::loadCharacterModel(Core* core, const std::string& filename)
@@ -406,6 +637,9 @@ CharacterModel* Scene::loadCharacterModel(Core* core, const std::string& filenam
 	}
 
 	CharacterModel* result = model.get();
+
+	// the bone a weapon is held with
+	model->rightHandBone = findRightHandBone(model->animation);
 
 	// Measure every clip so broken ones can be skipped, and find how far the
 	// idle pose sits below the model origin so the feet can be put on the floor
@@ -561,6 +795,25 @@ void Scene::update(float dt, Window& win)
 
 	lightCamera = Vec4(cameraPosition.x, cameraPosition.y, cameraPosition.z, level.ambient);
 
+	// --- grip tuning for the weapon in an enemy's hand ------------------------
+	// Arrow keys slide the gun, Page Up / Down move it along the barrel, the
+	// punctuation keys twist it and - / + scale it. The current values are shown
+	// in the window title, so they can be written down and baked in.
+	if (win.keyDown[VK_LEFT])    gripTranslation.x -= 2.0f;
+	if (win.keyDown[VK_RIGHT])   gripTranslation.x += 2.0f;
+	if (win.keyDown[VK_UP])      gripTranslation.y += 2.0f;
+	if (win.keyDown[VK_DOWN])    gripTranslation.y -= 2.0f;
+	if (win.keyDown[VK_PRIOR])   gripTranslation.z -= 2.0f;
+	if (win.keyDown[VK_NEXT])    gripTranslation.z += 2.0f;
+	if (win.keyDown[VK_OEM_4])   gripYawDegrees -= 5.0f;		// [
+	if (win.keyDown[VK_OEM_6])   gripYawDegrees += 5.0f;		// ]
+	if (win.keyDown[VK_OEM_1])   gripPitchDegrees -= 5.0f;		// ;
+	if (win.keyDown[VK_OEM_7])   gripPitchDegrees += 5.0f;		// '
+	if (win.keyDown[VK_OEM_COMMA]) gripRollDegrees -= 5.0f;		// ,
+	if (win.keyDown[VK_OEM_PERIOD]) gripRollDegrees += 5.0f;	// .
+	if (win.keyDown[VK_OEM_MINUS]) gripScale -= 0.02f;			// -
+	if (win.keyDown[VK_OEM_PLUS])  gripScale += 0.02f;			// =
+
 	// --- shooting ------------------------------------------------------------
 	updateShooting(win, dt);
 
@@ -588,6 +841,12 @@ void Scene::update(float dt, Window& win)
 	// the flash fades out over about half a second
 	damageFlash = std::max(0.0f, damageFlash - dt * 1.8f);
 
+	// keep the characters from standing inside each other or inside the player
+	separateCharacters();
+
+	// a crosshair hit marker fades away quickly
+	hitFlash = std::max(0.0f, hitFlash - dt * 4.0f);
+
 	health = std::max(health, 0.0f);
 
 	// respawn after being knocked down, so the level can be played again
@@ -605,6 +864,78 @@ void Scene::update(float dt, Window& win)
 	else
 	{
 		respawnTimer = 0.0f;
+	}
+}
+
+Matrix Scene::gripMatrix() const
+{
+	// The tweak lives in the weapon model's hand space, so the gun can be nudged
+	// and twisted into the palm without touching the animation
+	const Matrix rotation = Matrix::RotationY(gripYawDegrees * PI / 180.0f)
+		* Matrix::RotationX(gripPitchDegrees * PI / 180.0f)
+		* Matrix::RotationZ(gripRollDegrees * PI / 180.0f)
+		* Matrix::Scaling(gripScale);
+
+	// gripTranslationDefault centres the gun on the hand, and it was measured
+	// before the rotation, so it has to be rotated as well, otherwise the gun
+	// swings away from the hand as soon as the tweak is turned
+	const Vec3 centre = rotation.mulPoint(gripTranslationDefault);
+
+	return Matrix::Translation(centre + gripTranslation) * rotation;
+}
+
+void Scene::separateCharacters()
+{
+	// Push characters apart when they overlap, and out of the player, so they
+	// do not end up standing inside each other. This is deliberately simple: a
+	// few characters is cheap to handle with an O(n^2) pass, and it only needs to
+	// stop them stockpiling on one spot.
+	for (size_t i = 0; i < characters.size(); i++)
+	{
+		Character& a = *characters[i];
+
+		if (!a.isAlive())
+			continue;
+
+		for (size_t j = i + 1; j < characters.size(); j++)
+		{
+			Character& b = *characters[j];
+
+			if (!b.isAlive())
+				continue;
+
+			Vec3 delta(b.position.x - a.position.x, 0.0f, b.position.z - a.position.z);
+			float distance = sqrtf(delta.x * delta.x + delta.z * delta.z);
+			const float minimum = a.separationRadius + b.separationRadius;
+
+			if (distance >= minimum)
+				continue;
+
+			// dead centre on top of each other: pick a direction so the push is
+			// not a divide by zero
+			if (distance < 0.001f)
+			{
+				delta = Vec3(1.0f, 0.0f, 0.0f);
+				distance = 1.0f;
+			}
+
+			const float overlap = (minimum - distance) / distance * 0.5f;
+			const Vec3 push = delta * overlap;
+
+			a.position = a.position - push;
+			b.position = b.position + push;
+		}
+
+		// and keep them out of the player, so they do not fill the camera
+		Vec3 toPlayer(cameraPosition.x - a.position.x, 0.0f, cameraPosition.z - a.position.z);
+		float playerDistance = sqrtf(toPlayer.x * toPlayer.x + toPlayer.z * toPlayer.z);
+		const float playerMinimum = a.separationRadius + PLAYER_RADIUS;
+
+		if (playerDistance < playerMinimum && playerDistance > 0.001f)
+		{
+			const float overlap = (playerMinimum - playerDistance) / playerDistance;
+			a.position = a.position - toPlayer * overlap;
+		}
 	}
 }
 
@@ -658,7 +989,12 @@ void Scene::updateShooting(Window& win, float dt)
 	}
 
 	if (hitCharacter != nullptr)
+	{
 		hitCharacter->kill();
+
+		// flash the crosshair red so a hit is obvious
+		hitFlash = 1.0f;
+	}
 }
 
 // Ray against an axis aligned box (the slab test)
@@ -776,6 +1112,34 @@ void Scene::drawCharacters(Core* core)
 
 			character->model->meshes[i].draw(core);
 		}
+
+		// --- the gun in the character's right hand -----------------------------
+		if (enemyWeapon == nullptr || enemyWeapon->meshes.empty())
+			continue;
+
+		// The hand's pose, then the grip tweak, then the weapon model's own hand
+		// space: that last matrix converts a point from the weapon model's space
+		// into its hand space, which puts the gun in the same relationship to the
+		// hand that it had in the first person model.
+		const Matrix gunWorld = world
+			* character->rightHandPose()
+			* gripMatrix()
+			* enemyWeapon->handSpace;
+
+		animatedVertexShader->update("animatedMeshBuffer", "W", &gunWorld);
+		animatedVertexShader->update("animatedMeshBuffer", "VP", &viewProjection);
+		animatedVertexShader->update("animatedMeshBuffer", "bones", identityBones);
+		animatedVertexShader->apply(core);
+
+		for (size_t i = 0; i < enemyWeapon->meshes.size(); i++)
+		{
+			const MeshMaterial& material = enemyWeapon->materials[i];
+
+			meshPixelShader->bindTexture(core, 2, material.albedo == nullptr ? -1 : material.albedo->heapOffset);
+			meshPixelShader->bindTexture(core, 3, material.normalMap == nullptr ? -1 : material.normalMap->heapOffset);
+
+			enemyWeapon->meshes[i].draw(core);
+		}
 	}
 }
 
@@ -833,10 +1197,15 @@ void Scene::drawOverlay(Core* core)
 
 	// --- crosshair: four thin arms, no centre dot --------------------------
 	{
-		const float armLength = 12.0f;		// pixels
+		// it turns red and opens up briefly when a shot connects
+		const float hit = hitFlash;
+		const float armLength = 12.0f + hit * 4.0f;		// pixels
 		const float armWidth = 3.0f;
-		const float gap = 6.0f;
-		const Vec4 colour(0.20f, 1.00f, 0.30f, 1.0f);
+		const float gap = 6.0f + hit * 5.0f;
+
+		const Vec4 hitColour(1.00f, 0.20f, 0.15f, 1.0f);
+		const Vec4 idleColour(0.20f, 1.00f, 0.30f, 1.0f);
+		const Vec4 colour = (hit > 0.0f) ? hitColour : idleColour;
 
 		// left, right, top, bottom
 		overlay.addRect(centreX - gap - armLength, centreY - armWidth * 0.5f, armLength, armWidth, colour);

@@ -70,6 +70,7 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 			+ " | ammo " + std::to_string(scene.ammoInMagazine()) + "/" + std::to_string(scene.ammoInReserve())
 			+ (scene.weaponReloading() ? " RELOADING" : "")
 			+ " | " + std::to_string((int)framesPerSecond) + " fps"
+			+ " | " + scene.gripDebugString()
 			+ " | pos " + std::to_string((int)scene.playerPosition().x)
 			+ "," + std::to_string((int)scene.playerPosition().y)
 			+ "," + std::to_string((int)scene.playerPosition().z);

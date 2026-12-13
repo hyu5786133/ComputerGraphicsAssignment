@@ -25,7 +25,6 @@ player 0 0 -16 0
 # --- enemies ---------------------------------------------------------------
 # the T-rex is treated as one of the characters: the AI picks whatever clips
 # the model has (idle / run / attack / death), so it chases and bites too
-character Models/TRex.gem    4 0 12   200   0.008
 
 # soldiers, spread around the clearing and facing the player start
 character Models/Soldier1.gem    2 0  -6   170   0.011
