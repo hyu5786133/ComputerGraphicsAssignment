@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <vector>
 
 #include "Math.h"
@@ -72,6 +73,65 @@ public:
 		for (const AABB& obstacle : boxes)
 		{
 			if (box.intersects(obstacle))
+				return true;
+		}
+
+		return false;
+	}
+
+	// True if anything in the world stands between two points. Used for the
+	// enemy's line of sight: a soldier will not shoot through a tree trunk.
+	bool rayBlocked(const Vec3& from, const Vec3& to) const
+	{
+		const Vec3 delta = to - from;
+		const float distance = sqrtf(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z);
+
+		if (distance < 1e-4f)
+			return false;
+
+		const Vec3 direction = delta * (1.0f / distance);
+
+		for (const AABB& box : boxes)
+		{
+			// slab test, the same one the player's shots use
+			float tMin = 0.0f;
+			float tMax = distance;
+			bool hit = true;
+
+			for (int axis = 0; axis < 3 && hit; axis++)
+			{
+				const float origin = (axis == 0) ? from.x : (axis == 1) ? from.y : from.z;
+				const float dir = (axis == 0) ? direction.x : (axis == 1) ? direction.y : direction.z;
+				const float lo = (axis == 0) ? box.min.x : (axis == 1) ? box.min.y : box.min.z;
+				const float hi = (axis == 0) ? box.max.x : (axis == 1) ? box.max.y : box.max.z;
+
+				if (fabsf(dir) < 1e-6f)
+				{
+					// parallel to this slab: blocked only if it starts outside it
+					if (origin < lo || origin > hi)
+						hit = false;
+
+					continue;
+				}
+
+				float t1 = (lo - origin) / dir;
+				float t2 = (hi - origin) / dir;
+
+				if (t1 > t2)
+				{
+					const float temp = t1;
+					t1 = t2;
+					t2 = temp;
+				}
+
+				tMin = std::max(tMin, t1);
+				tMax = std::min(tMax, t2);
+
+				if (tMin > tMax)
+					hit = false;
+			}
+
+			if (hit)
 				return true;
 		}
 

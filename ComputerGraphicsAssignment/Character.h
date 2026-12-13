@@ -108,7 +108,7 @@ public:
 	}
 
 	// Returns the damage done to the player this frame
-	float update(float dt, const Vec3& playerPosition, bool playerAlive)
+	float update(float dt, const Vec3& playerPosition, bool playerAlive, const CollisionWorld& world)
 	{
 		if (model == nullptr)
 			return 0.0f;
@@ -145,10 +145,14 @@ public:
 
 		if (distanceXZ < attackRange)
 		{
-			// close enough: stand still and swing at the player
+			// In range: stand still and shoot. The shot only happens if a tree is
+			// not in the way, which is what makes hiding behind a trunk work.
 			controller.setFloat("speed", 0.0f);
 
-			if (attackTimer <= 0.0f)
+			const Vec3 muzzle = position + Vec3(0.0f, 1.4f, 0.0f);
+			const bool canSeePlayer = !world.rayBlocked(muzzle, playerPosition);
+
+			if (attackTimer <= 0.0f && canSeePlayer)
 			{
 				controller.trigger("attack");
 				attackTimer = attackInterval;
@@ -157,7 +161,7 @@ public:
 		}
 		else if (distanceXZ < chaseRange)
 		{
-			// walk towards the player, until close enough to reach them
+			// walk towards the player until they are in shooting range
 			controller.setFloat("speed", 1.0f);
 
 			if (distanceXZ > attackRange * 0.9f)
@@ -252,11 +256,11 @@ public:
 	float health = 100.0f;
 	bool alive = true;
 
-	float attackRange = 3.0f;
+	float attackRange = 12.0f;		// mid range shots, not melee
 	float chaseRange = 18.0f;
 	float moveSpeed = 3.0f;
-	float attackDamage = 12.0f;
-	float attackInterval = 1.6f;
+	float attackDamage = 5.0f;
+	float attackInterval = 2.2f;
 
 	// how much room this character needs, so two of them do not stand inside
 	// each other (world units, in the XZ plane)

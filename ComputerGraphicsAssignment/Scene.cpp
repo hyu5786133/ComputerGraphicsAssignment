@@ -824,7 +824,7 @@ void Scene::update(float dt, Window& win)
 
 	for (std::unique_ptr<Character>& character : characters)
 	{
-		const float damage = character->update(dt, cameraPosition, playerAlive);
+		const float damage = character->update(dt, cameraPosition, playerAlive, collisionWorld);
 
 		if (damage > 0.0f)
 		{
