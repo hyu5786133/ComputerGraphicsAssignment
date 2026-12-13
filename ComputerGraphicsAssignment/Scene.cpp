@@ -36,22 +36,25 @@ static const float RESPAWN_DELAY = 2.5f;
 static_assert(sizeof(STATIC_VERTEX) == sizeof(GEMLoader::GEMStaticVertex),
 	"STATIC_VERTEX must match the layout of GEMStaticVertex");
 
-static Texture* loadTexture(Core* core, TextureManager& textureManager, const std::string& filename)
+// Loads a texture, and falls back to a plain one when the file is missing. A few
+// of the supplied models reference textures that are not shipped with them, and a
+// grey prop looks better than a modal error box in the middle of the level.
+static Texture* loadTexture(Core* core, TextureManager& textureManager,
+	const std::string& filename, Texture* fallback)
 {
 	Texture* texture = textureManager.get(core, filename);
 
 	if (texture == nullptr)
 	{
-		MessageBoxA(NULL, ("Could not load the texture " + filename +
-			"\n\nRun the program from the project folder so that Models/Textures can be found.").c_str(),
-			"Texture not found", MB_OK | MB_ICONERROR);
+		OutputDebugStringA(("Missing texture, using the fallback: " + filename + "\n").c_str());
+		return fallback;
 	}
 
 	return texture;
 }
 
 static MeshMaterial loadMaterial(Core* core, TextureManager& textureManager,
-	GEMLoader::GEMMaterial& gemMaterial, Texture* flatNormalMap)
+	GEMLoader::GEMMaterial& gemMaterial, Texture* flatNormalMap, Texture* defaultAlbedo)
 {
 	MeshMaterial material;
 
@@ -59,12 +62,12 @@ static MeshMaterial loadMaterial(Core* core, TextureManager& textureManager,
 	const std::string normalFilename = gemMaterial.find("nh").getValue();
 
 	material.albedo = albedoFilename.empty()
-		? nullptr
-		: loadTexture(core, textureManager, albedoFilename);
+		? defaultAlbedo
+		: loadTexture(core, textureManager, albedoFilename, defaultAlbedo);
 
 	material.normalMap = normalFilename.empty()
 		? flatNormalMap
-		: loadTexture(core, textureManager, normalFilename);
+		: loadTexture(core, textureManager, normalFilename, flatNormalMap);
 
 	return material;
 }
@@ -113,22 +116,42 @@ bool Scene::init(Core* core, ShaderManager& shaderManager)
 		const unsigned char flatNormalPixels[4] = { 128, 128, 255, 255 };
 		if (!flatNormalMap.createFromPixels(core, 1, 1, flatNormalPixels))
 			return false;
+
+		// a plain grey texture stands in for any model whose texture file is
+		// missing from the asset folder
+		const unsigned char defaultPixels[4] = { 150, 148, 142, 255 };
+		if (!defaultAlbedo.createFromPixels(core, 1, 1, defaultPixels))
+			return false;
 	}
 
-	// --- floor --------------------------------------------------------------
+	// --- ground --------------------------------------------------------------
 	{
 		const float half = level.floorHalfSize;
 
-		// tile the texture every 5 world units (the sampler wraps)
-		const float tiles = half / 2.5f;
+		// The ground is a height field. With no amplitude it stays a single flat
+		// quad, which keeps the old flat levels working.
+		terrain.init(half, 1.0f, level.terrainAmplitude, level.terrainSeed);
 
 		std::vector<STATIC_VERTEX> vertices;
-		vertices.push_back(GeneralMesh::addVertex(Vec3(-half, 0, -half), Vec3(0, 1, 0), 0, 0));
-		vertices.push_back(GeneralMesh::addVertex(Vec3(half, 0, -half), Vec3(0, 1, 0), tiles, 0));
-		vertices.push_back(GeneralMesh::addVertex(Vec3(-half, 0, half), Vec3(0, 1, 0), 0, tiles));
-		vertices.push_back(GeneralMesh::addVertex(Vec3(half, 0, half), Vec3(0, 1, 0), tiles, tiles));
+		std::vector<unsigned int> indices;
 
-		std::vector<unsigned int> indices = { 2, 1, 0, 1, 2, 3 };
+		if (level.terrainAmplitude > 0.0f)
+		{
+			terrain.buildMesh(vertices, indices);
+		}
+		else
+		{
+			// tile the texture every 5 world units (the sampler wraps)
+			const float tiles = half / 2.5f;
+
+			vertices.push_back(GeneralMesh::addVertex(Vec3(-half, 0, -half), Vec3(0, 1, 0), 0, 0));
+			vertices.push_back(GeneralMesh::addVertex(Vec3(half, 0, -half), Vec3(0, 1, 0), tiles, 0));
+			vertices.push_back(GeneralMesh::addVertex(Vec3(-half, 0, half), Vec3(0, 1, 0), 0, tiles));
+			vertices.push_back(GeneralMesh::addVertex(Vec3(half, 0, half), Vec3(0, 1, 0), tiles, tiles));
+
+			indices = { 2, 1, 0, 1, 2, 3 };
+		}
+
 		plane.init(core, vertices, indices);
 
 		planeWorld = Matrix::Scaling(1.0f);
@@ -140,10 +163,13 @@ bool Scene::init(Core* core, ShaderManager& shaderManager)
 		skyCube.init(core, vertices, indices);
 	}
 
-	planeMaterial.albedo = loadTexture(core, textureManager, level.floorAlbedo);
-	planeMaterial.normalMap = level.floorNormal.empty()
+	planeMaterial.albedo = loadTexture(core, textureManager, level.floorAlbedo, &defaultAlbedo);
+
+	// "-" means the ground has no normal map of its own; the flat 1x1 map lets it
+	// shade from the vertex normals of the height field instead
+	planeMaterial.normalMap = (level.floorNormal.empty() || level.floorNormal == "-")
 		? &flatNormalMap
-		: loadTexture(core, textureManager, level.floorNormal);
+		: loadTexture(core, textureManager, level.floorNormal, &flatNormalMap);
 
 	if (planeMaterial.albedo == nullptr)
 		return false;
@@ -155,7 +181,11 @@ bool Scene::init(Core* core, ShaderManager& shaderManager)
 
 		for (const LevelMesh& mesh : level.meshes)
 		{
-			const Matrix world = Matrix::Translation(mesh.position)
+			// every prop sits on the ground, whatever the terrain height is there
+			Vec3 placement = mesh.position;
+			placement.y += terrain.heightAt(placement.x, placement.z);
+
+			const Matrix world = Matrix::Translation(placement)
 				* Matrix::RotationY(mesh.yawDegrees * PI / 180.0f)
 				* Matrix::Scaling(mesh.scale);
 
@@ -182,7 +212,10 @@ bool Scene::init(Core* core, ShaderManager& shaderManager)
 			return false;
 
 		auto character = std::make_unique<Character>();
-		character->init(model, placement.position, placement.yawDegrees, placement.scale);
+		Vec3 characterPosition = placement.position;
+		characterPosition.y += terrain.heightAt(characterPosition.x, characterPosition.z);
+
+		character->init(model, characterPosition, placement.yawDegrees, placement.scale);
 		character->modelHeight = model->height * placement.scale;
 
 		characters.push_back(std::move(character));
@@ -210,7 +243,7 @@ bool Scene::init(Core* core, ShaderManager& shaderManager)
 
 	// --- the first person weapon ----------------------------------------------
 
-	weaponLoaded = weapon.init(core, textureManager, "Models/Carbine.gem", &flatNormalMap);
+	weaponLoaded = weapon.init(core, textureManager, "Models/Carbine.gem", &flatNormalMap, &defaultAlbedo);
 
 	if (!weaponLoaded)
 		return false;
@@ -267,7 +300,12 @@ bool Scene::init(Core* core, ShaderManager& shaderManager)
 
 	// --- player ------------------------------------------------------------------
 	health = PLAYER_MAX_HEALTH;
-	player.init(level.playerStart, level.playerYawDegrees * PI / 180.0f);
+	{
+		Vec3 spawn = level.playerStart;
+		spawn.y += terrain.heightAt(spawn.x, spawn.z);
+		player.init(spawn, level.playerYawDegrees * PI / 180.0f);
+		player.setGroundHeight(terrain.heightAt(spawn.x, spawn.z));
+	}
 
 	return true;
 }
@@ -426,7 +464,7 @@ bool Scene::loadEnemyWeapon(Core* core, const std::string& filename)
 		const size_t index = result->meshes.size();
 		result->meshes.resize(index + 1);
 		result->meshes[index].init(core, vertices, gemMeshes[i].indices);
-		result->materials.push_back(loadMaterial(core, textureManager, gemMeshes[i].material, &flatNormalMap));
+		result->materials.push_back(loadMaterial(core, textureManager, gemMeshes[i].material, &flatNormalMap, &defaultAlbedo));
 	}
 
 	if (result->meshes.empty())
@@ -584,7 +622,7 @@ CharacterModel* Scene::loadCharacterModel(Core* core, const std::string& filenam
 
 		model->meshes.resize(gemMeshes.size());
 		model->meshes[i].init(core, vertices, gemMeshes[i].indices);
-		model->materials.push_back(loadMaterial(core, textureManager, gemMeshes[i].material, &flatNormalMap));
+		model->materials.push_back(loadMaterial(core, textureManager, gemMeshes[i].material, &flatNormalMap, &defaultAlbedo));
 	}
 
 	model->height = (maxHeight > minHeight) ? (maxHeight - minHeight) : 180.0f;
@@ -720,7 +758,7 @@ bool Scene::loadModelGroup(Core* core, const std::string& filename,
 			modelMax = Vec3(std::max(modelMax.x, v.pos.x), std::max(modelMax.y, v.pos.y), std::max(modelMax.z, v.pos.z));
 		}
 
-		group->materials.push_back(loadMaterial(core, textureManager, gemMeshes[i].material, &flatNormalMap));
+		group->materials.push_back(loadMaterial(core, textureManager, gemMeshes[i].material, &flatNormalMap, &defaultAlbedo));
 	}
 
 	modelHeight = modelMax.y - modelMin.y;
@@ -785,6 +823,7 @@ void Scene::update(float dt, Window& win)
 	time += dt;
 
 	// --- player -------------------------------------------------------------
+	player.setGroundHeight(terrain.heightAt(player.getPosition().x, player.getPosition().z));
 	player.update(win, dt, collisionWorld);
 
 	cameraPosition = player.eyePosition();
@@ -834,6 +873,9 @@ void Scene::update(float dt, Window& win)
 			damageFlash = std::min(1.0f, damageFlash + 0.35f + damage * 0.02f);
 		}
 
+		// walking over a hill moves a soldier up and down with the ground
+		character->position.y = terrain.heightAt(character->position.x, character->position.z);
+
 		if (character->isAlive())
 			livingEnemies++;
 	}
@@ -858,7 +900,12 @@ void Scene::update(float dt, Window& win)
 		{
 			health = PLAYER_MAX_HEALTH;
 			respawnTimer = 0.0f;
-			player.init(level.playerStart, level.playerYawDegrees * PI / 180.0f);
+			{
+		Vec3 spawn = level.playerStart;
+		spawn.y += terrain.heightAt(spawn.x, spawn.z);
+		player.init(spawn, level.playerYawDegrees * PI / 180.0f);
+		player.setGroundHeight(terrain.heightAt(spawn.x, spawn.z));
+	}
 		}
 	}
 	else

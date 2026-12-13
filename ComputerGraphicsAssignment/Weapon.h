@@ -27,7 +27,7 @@ class Weapon
 {
 public:
 	bool init(Core* core, TextureManager& textureManager, const std::string& filename,
-		Texture* flatNormalMap);
+		Texture* flatNormalMap, Texture* defaultAlbedo);
 
 	void update(float dt);
 
@@ -76,7 +76,7 @@ private:
 };
 
 inline bool Weapon::init(Core* core, TextureManager& textureManager, const std::string& filename,
-	Texture* flatNormalMap)
+	Texture* flatNormalMap, Texture* defaultAlbedo)
 {
 	GEMLoader::GEMModelLoader loader;
 	std::vector<GEMLoader::GEMMesh> gemMeshes;
@@ -104,8 +104,15 @@ inline bool Weapon::init(Core* core, TextureManager& textureManager, const std::
 		const std::string normal = gemMeshes[i].material.find("nh").getValue();
 
 		MeshMaterial material;
-		material.albedo = albedo.empty() ? nullptr : textureManager.get(core, albedo);
+		material.albedo = albedo.empty() ? defaultAlbedo : textureManager.get(core, albedo);
 		material.normalMap = normal.empty() ? flatNormalMap : textureManager.get(core, normal);
+
+		if (material.albedo == nullptr)
+			material.albedo = defaultAlbedo;
+
+		if (material.normalMap == nullptr)
+			material.normalMap = flatNormalMap;
+
 		materials.push_back(material);
 	}
 

@@ -12,7 +12,7 @@
 // First person player
 //
 // WASD moves, the mouse looks, shift runs and space jumps. The player is a box
-// standing on the ground plane (y = 0); every move is tested against the
+// standing on the terrain; every move is tested against the
 // collision world one axis at a time, so walls stop the player but still let
 // them slide along.
 // ---------------------------------------------------------------------------
@@ -63,6 +63,9 @@ public:
 	}
 
 	const Vec3& getPosition() const { return position; }
+
+	// Height of the ground under the player, kept up to date by the scene
+	void setGroundHeight(float height) { groundHeight = height; }
 	bool isOnGround() const { return onGround; }
 
 private:
@@ -162,10 +165,10 @@ private:
 		moveAxis(movement, 2, world);	// z
 		moveAxis(movement, 1, world);	// y
 
-		// the ground is the plane y = 0
-		if (position.y <= 0.0f)
+		// the ground follows the terrain under the player
+		if (position.y <= groundHeight)
 		{
-			position.y = 0.0f;
+			position.y = groundHeight;
 			velocity.y = 0.0f;
 			onGround = true;
 		}
@@ -207,6 +210,7 @@ private:
 	float eyeHeight = 1.7f;
 	Vec3 halfExtents = Vec3(0.35f, 0.9f, 0.35f);
 	bool onGround = false;
+	float groundHeight = 0.0f;
 	bool mouseInitialised = false;
 
 	float mouseSensitivity = 0.0022f;

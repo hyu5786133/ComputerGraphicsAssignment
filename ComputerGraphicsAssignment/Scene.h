@@ -21,6 +21,7 @@
 #include "Shader.h"
 #include "ShaderManager.h"
 #include "Texture.h"
+#include "Terrain.h"
 #include "TextureManager.h"
 #include "Weapon.h"
 #include "Window.h"
@@ -134,10 +135,12 @@ private:
 	TextureManager textureManager;
 
 	Texture flatNormalMap;		// 1x1 (128, 128, 255)
+	Texture defaultAlbedo;		// 1x1 grey, used when a texture file is missing
 
 	LevelDefinition level;
 
-	// --- floor ---------------------------------------------------------
+	// --- ground --------------------------------------------------------
+	Terrain terrain;
 	GeneralMesh plane;
 	MeshMaterial planeMaterial;
 	Matrix planeWorld;

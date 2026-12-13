@@ -1,114 +1,295 @@
-# ---------------------------------------------------------------------------
-# Level: forest clearing
-#
-# Commands (one per line, '#' starts a comment):
-#   floor     <halfSize> <albedoTexture> <normalTexture>
-#   mesh      <modelFile> <x> <y> <z> <yawDegrees> <scale> [collisionScale]
-#   character <modelFile> <x> <y> <z> <yawDegrees> <scale>
-#   light     <dx> <dy> <dz> <r> <g> <b> <intensity> <ambient>
-#   player    <x> <y> <z> <yawDegrees>
-#
-# Objects that share a model file are drawn with instancing, so adding
-# more trees of a type already used here costs almost nothing.
-# ---------------------------------------------------------------------------
+# Battlefield level. One command per line, '#' starts a comment.
+# terrain <halfSize> <amplitude> <seed> <albedo> <normal>
+# mesh    <model> <x> <y> <z> <yaw> <scale> [collisionScale]
+# character <model> <x> <y> <z> <yaw> <scale>
 
-floor 30 Models/Textures/bark08_ALB.png Models/Textures/bark08_NH.png
+terrain   110 2.4 7 Models/Textures/Grass_12-512x512.png -
+light     0.32 0.82 0.47   1.0 0.95 0.85   1.05  0.28
+player    0 0 -52 0
 
-# one directional light: low sun, slightly warm, with some ambient so
-# shadowed sides are not pure black
-light 0.35 0.85 0.45  1.0 0.96 0.88  1.0  0.25
+# --- mountains closing the map in ----------------------------------------
+mesh      Models/mountain_004.gem  -2.75  0  127.12  213.2  0.0206  0.30
+mesh      Models/mountain_001.gem  45.74  -10  132.21  123.9  0.0181  0.30
+mesh      Models/mountain_001.gem  88.44  -10  83.57  358.6  0.0248  0.30
+mesh      Models/mountain_002.gem  137.10  -10  52.90  126.4  0.0212  0.30
+mesh      Models/mountain_002.gem  157.75  -15  -12.14  4.1  0.0242  0.30
+mesh      Models/mountain_003.gem  119.77  0  -53.85  40.6  0.0172  0.30
+mesh      Models/mountain_001.gem  90.84  -10  -94.93  146.9  0.0211  0.30
+mesh      Models/mountain_003.gem  46.48  0  -121.94  274.7  0.0254  0.30
+mesh      Models/mountain_001.gem  0.30  -10  -126.91  334.6  0.0161  0.30
+mesh      Models/mountain_004.gem  -48.98  0  -118.44  318.1  0.0251  0.30
+mesh      Models/mountain_002.gem  -100.54  -10  -102.05  49.1  0.0251  0.30
+mesh      Models/mountain_003.gem  -135.74  0  -48.56  165.7  0.0227  0.30
+mesh      Models/mountain_004.gem  -125.58  0  3.98  187.9  0.0222  0.30
+mesh      Models/mountain_003.gem  -124.70  0  57.23  222.9  0.0234  0.30
+mesh      Models/mountain_001.gem  -102.06  0  99.40  321.0  0.0171  0.30
+mesh      Models/mountain_002.gem  -55.26  -10  127.60  261.8  0.0206  0.30
 
-# the player starts on the south edge of the clearing, looking north
-player 0 0 -16 0
+# --- forest, thick at the edges and in clumps ------------------------------
+mesh      Models/beech.gem  -49.01  0  -27.34  52.7  0.0116  0.40
+mesh      Models/beech.gem  60.89  0  83.82  227.8  0.0111  0.40
+mesh      Models/beech.gem  24.95  0  -78.30  182.2  0.0141  0.40
+mesh      Models/beech.gem  -29.66  0  79.65  314.4  0.0134  0.40
+mesh      Models/maple.gem  37.78  0  -68.58  260.0  0.0117  0.42
+mesh      Models/willow.gem  -74.91  -1  -65.86  216.3  0.0170  0.45
+mesh      Models/pine3.gem  16.86  0  -49.73  324.8  0.0153  0.38
+mesh      Models/Fir.gem  -58.40  0  -2.50  33.8  0.0120  0.36
+mesh      Models/Fir.gem  -87.72  0  19.66  84.6  0.0149  0.36
+mesh      Models/juniper.gem  81.25  0  -52.35  199.9  0.0128  0.40
+mesh      Models/pine4.gem  55.28  0  37.94  73.4  0.0108  0.38
+mesh      Models/willow.gem  -10.89  -1  -77.60  44.9  0.0140  0.45
+mesh      Models/pine4.gem  -47.83  0  40.33  237.8  0.0135  0.38
+mesh      Models/beech.gem  -98.57  0  22.56  334.5  0.0131  0.40
+mesh      Models/pine4.gem  38.42  0  -43.05  94.9  0.0134  0.38
+mesh      Models/beech.gem  -43.52  0  -39.13  117.2  0.0152  0.40
+mesh      Models/acacia.gem  71.70  0  45.44  303.8  0.0131  0.40
+mesh      Models/beech.gem  18.04  0  -91.77  165.9  0.0120  0.40
+mesh      Models/acacia.gem  34.84  0  -52.74  15.8  0.0100  0.40
+mesh      Models/beech.gem  52.44  0  1.69  350.5  0.0138  0.40
+mesh      Models/willow.gem  54.98  -1  -11.10  48.3  0.0148  0.45
+mesh      Models/maple.gem  46.94  0  91.87  37.9  0.0124  0.42
+mesh      Models/birch.gem  -92.69  0  -29.87  227.8  0.0130  0.40
+mesh      Models/willow.gem  -21.80  -1  97.79  327.1  0.0125  0.45
+mesh      Models/birch.gem  58.31  0  -19.90  353.1  0.0145  0.40
+mesh      Models/maple.gem  10.89  0  86.76  31.1  0.0113  0.42
+mesh      Models/Fir.gem  -44.89  0  -62.68  82.9  0.0133  0.36
+mesh      Models/Fir.gem  75.17  0  0.63  52.1  0.0130  0.36
+mesh      Models/maple.gem  89.23  0  -47.23  268.8  0.0143  0.42
+mesh      Models/pine4.gem  73.74  0  39.39  157.2  0.0109  0.38
+mesh      Models/maple.gem  94.06  0  -22.31  58.9  0.0126  0.42
+mesh      Models/Fir.gem  -52.52  0  30.58  291.4  0.0118  0.36
+mesh      Models/birch.gem  39.75  0  -85.45  187.3  0.0113  0.40
+mesh      Models/beech.gem  77.40  0  39.16  38.8  0.0119  0.40
+mesh      Models/maple.gem  -72.51  0  2.75  217.0  0.0130  0.42
+mesh      Models/beech.gem  -73.06  0  60.31  237.5  0.0111  0.40
+mesh      Models/acacia.gem  58.50  0  -4.65  305.7  0.0132  0.40
+mesh      Models/Fir.gem  17.51  0  -73.16  245.6  0.0128  0.36
+mesh      Models/acacia.gem  52.71  0  8.24  233.8  0.0102  0.40
+mesh      Models/oak.gem  -46.98  0  53.93  55.9  0.0146  0.42
+mesh      Models/beech.gem  33.34  0  -75.32  14.8  0.0131  0.40
+mesh      Models/pine2.gem  87.93  0  22.19  125.1  0.0150  0.38
+mesh      Models/oak.gem  -61.71  0  -47.46  281.7  0.0120  0.42
+mesh      Models/beech.gem  -52.96  0  2.67  69.9  0.0107  0.40
+mesh      Models/pine3.gem  -50.12  0  37.34  154.0  0.0132  0.38
+mesh      Models/Fir.gem  -21.89  0  -86.38  201.2  0.0108  0.36
+mesh      Models/acacia.gem  86.96  0  21.85  357.7  0.0103  0.40
+mesh      Models/acacia.gem  -3.63  0  -52.27  68.3  0.0120  0.40
+mesh      Models/pine2.gem  -34.43  0  57.36  299.0  0.0130  0.38
+mesh      Models/oak.gem  42.14  0  -51.77  293.9  0.0136  0.42
+mesh      Models/willow.gem  90.07  -1  18.50  72.9  0.0164  0.45
+mesh      Models/Fir.gem  -5.71  0  71.84  8.1  0.0137  0.36
+mesh      Models/juniper.gem  -29.21  0  -69.84  22.3  0.0114  0.40
+mesh      Models/acacia.gem  -70.48  0  -46.59  234.7  0.0121  0.40
+mesh      Models/willow.gem  -3.99  0  68.07  86.8  0.0166  0.45
+mesh      Models/juniper.gem  51.40  0  56.42  133.7  0.0136  0.40
+mesh      Models/pine3.gem  40.48  0  52.13  251.3  0.0146  0.38
+mesh      Models/beech.gem  89.00  0  -39.77  10.3  0.0145  0.40
+mesh      Models/oak.gem  66.90  0  19.57  303.1  0.0143  0.42
+mesh      Models/beech.gem  -66.18  0  44.36  129.2  0.0140  0.40
+mesh      Models/acacia.gem  -65.91  0  7.12  228.1  0.0110  0.40
+mesh      Models/Fir.gem  30.45  0  62.73  335.7  0.0115  0.36
+mesh      Models/willow.gem  -12.85  -1  -66.11  254.8  0.0142  0.45
+mesh      Models/pine4.gem  33.87  0  -44.28  320.6  0.0125  0.38
+mesh      Models/pine2.gem  91.76  0  -20.23  190.9  0.0146  0.38
+mesh      Models/pine3.gem  73.36  0  -49.27  226.8  0.0112  0.38
+mesh      Models/oak.gem  -66.79  0  9.87  239.2  0.0137  0.42
+mesh      Models/pine2.gem  15.59  0  -82.44  44.8  0.0104  0.38
+mesh      Models/oak.gem  28.94  0  -81.06  333.3  0.0126  0.42
+mesh      Models/willow.gem  -52.03  -1  8.80  179.3  0.0125  0.45
+mesh      Models/Fir.gem  -47.43  0  -48.58  91.8  0.0124  0.36
+mesh      Models/pine2.gem  42.97  0  -33.52  335.9  0.0113  0.38
+mesh      Models/Fir.gem  -92.11  0  10.98  90.1  0.0148  0.36
+mesh      Models/pine2.gem  -9.97  0  101.38  24.8  0.0132  0.38
+mesh      Models/birch.gem  -34.46  0  67.95  258.7  0.0134  0.40
+mesh      Models/oak.gem  -37.10  0  52.97  109.5  0.0127  0.42
+mesh      Models/willow.gem  -88.52  -1  -27.55  130.7  0.0159  0.45
+mesh      Models/willow.gem  -29.08  -1  -67.54  259.6  0.0125  0.45
+mesh      Models/willow.gem  -11.31  -1  68.44  131.0  0.0140  0.45
+mesh      Models/Fir.gem  35.95  0  -96.36  321.8  0.0116  0.36
+mesh      Models/maple.gem  -31.31  0  80.81  180.9  0.0128  0.42
+mesh      Models/acacia.gem  -53.72  0  34.55  193.1  0.0116  0.40
+mesh      Models/pine4.gem  95.38  0  7.80  180.1  0.0129  0.38
+mesh      Models/pine3.gem  56.68  0  -15.09  90.1  0.0117  0.38
+mesh      Models/maple.gem  54.29  0  48.01  158.0  0.0141  0.42
+mesh      Models/willow.gem  -63.11  -1  -57.78  38.8  0.0123  0.45
+mesh      Models/pine2.gem  -11.06  0  -55.59  23.4  0.0103  0.38
+mesh      Models/pine3.gem  -14.87  0  -88.43  331.2  0.0148  0.38
+mesh      Models/oak.gem  29.96  0  67.85  265.8  0.0124  0.42
+mesh      Models/maple.gem  -74.81  0  68.75  85.1  0.0112  0.42
+mesh      Models/juniper.gem  -50.39  0  -88.09  100.8  0.0116  0.40
+mesh      Models/maple.gem  78.45  0  62.79  325.5  0.0144  0.42
+mesh      Models/pine2.gem  56.66  0  -35.53  156.9  0.0141  0.38
+mesh      Models/beech.gem  -46.13  0  25.25  36.3  0.0108  0.40
+mesh      Models/willow.gem  52.94  -1  -89.41  187.5  0.0140  0.45
+mesh      Models/Fir.gem  77.48  0  47.33  266.8  0.0111  0.36
+mesh      Models/oak.gem  -39.66  0  -7.42  236.1  0.0147  0.42
+mesh      Models/banana2.gem  -40.98  0  -2.36  294.2  0.0124  0.42
+mesh      Models/bamboo.gem  -39.79  0  2.75  13.0  0.0117  0.40
+mesh      Models/pine3.gem  -36.78  0  -0.86  222.0  0.0129  0.38
+mesh      Models/bamboo.gem  -36.24  0  -4.57  143.4  0.0112  0.40
+mesh      Models/Fir.gem  -29.92  0  -5.85  200.0  0.0120  0.36
+mesh      Models/banana1.gem  -29.36  0  -34.93  344.1  0.0105  0.40
+mesh      Models/Fir.gem  -28.08  0  -43.98  27.9  0.0132  0.36
+mesh      Models/pine3.gem  -24.34  0  -40.52  307.2  0.0116  0.38
+mesh      Models/banana2.gem  6.32  0  34.14  298.6  0.0123  0.42
+mesh      Models/juniper.gem  -2.34  0  34.82  356.0  0.0129  0.40
+mesh      Models/Fir.gem  6.41  0  30.65  42.0  0.0110  0.36
+mesh      Models/pine4.gem  10.40  0  33.31  137.1  0.0113  0.38
+mesh      Models/acacia.gem  8.02  0  28.39  268.1  0.0100  0.40
+mesh      Models/pine3.gem  10.40  0  24.29  206.3  0.0139  0.38
+mesh      Models/pine3.gem  -47.16  0  40.69  239.3  0.0120  0.38
+mesh      Models/birch.gem  -48.12  0  45.61  132.1  0.0148  0.40
+mesh      Models/bamboo.gem  -44.92  0  35.09  258.5  0.0115  0.40
+mesh      Models/pine2.gem  -41.09  0  37.10  75.1  0.0135  0.38
+mesh      Models/banana2.gem  9.61  0  6.50  3.0  0.0106  0.42
+mesh      Models/pine2.gem  17.38  0  2.04  175.8  0.0128  0.38
+mesh      Models/Fir.gem  18.54  0  5.28  55.4  0.0110  0.36
+mesh      Models/Fir.gem  -15.71  0  -28.91  244.9  0.0122  0.36
+mesh      Models/pine3.gem  -13.52  0  -26.96  155.7  0.0117  0.38
+mesh      Models/pine4.gem  -12.79  0  -32.84  236.6  0.0138  0.38
+mesh      Models/willow.gem  -5.94  -1  -38.33  139.8  0.0151  0.45
+mesh      Models/pine4.gem  -11.61  0  -29.12  211.6  0.0138  0.38
+mesh      Models/bamboo.gem  -4.03  0  -38.51  76.4  0.0121  0.40
+mesh      Models/pine2.gem  -3.80  0  -33.64  32.5  0.0129  0.38
+mesh      Models/pine2.gem  -4.15  0  -31.14  264.4  0.0125  0.38
+mesh      Models/banana1.gem  4.21  0  -30.94  262.9  0.0099  0.40
+mesh      Models/curlypalm.gem  -1.13  0  -25.24  194.9  0.0124  0.42
+mesh      Models/oak.gem  -7.53  0  -23.89  7.8  0.0115  0.42
+mesh      Models/Fir.gem  -11.55  0  12.78  149.6  0.0129  0.36
+mesh      Models/curlypalm.gem  -9.48  0  20.01  91.5  0.0128  0.42
+mesh      Models/bamboo.gem  -19.12  0  18.15  282.6  0.0095  0.40
+mesh      Models/pine3.gem  -17.77  0  14.90  323.4  0.0123  0.38
+mesh      Models/beech.gem  -29.41  0  -29.30  323.2  0.0109  0.40
+mesh      Models/willow.gem  -25.77  -1  -35.97  157.2  0.0161  0.45
+mesh      Models/oak.gem  -29.99  0  -28.70  81.6  0.0134  0.42
+mesh      Models/bamboo.gem  -35.21  0  -27.67  4.5  0.0122  0.40
+mesh      Models/pine3.gem  -26.93  0  -30.03  0.1  0.0130  0.38
+mesh      Models/birch.gem  -34.15  0  -33.80  41.7  0.0120  0.40
 
-# the T-rex in the middle of the clearing
-# --- enemies ---------------------------------------------------------------
-# the T-rex is treated as one of the characters: the AI picks whatever clips
-# the model has (idle / run / attack / death), so it chases and bites too
+# --- container camp, used as cover ---------------------------------------
+mesh      Models/Containers.gem  -18.00  0  -10.00  20.0  0.0100  0.80
+mesh      Models/Containers.gem  -18.00  0  -4.00  20.0  0.0100  0.80
+mesh      Models/Containers.gem  16.00  0  -14.00  0.0  0.0100  0.80
+mesh      Models/Containers.gem  16.00  0  -8.00  0.0  0.0100  0.80
+mesh      Models/Containers.gem  -6.00  0  24.00  340.0  0.0100  0.80
+mesh      Models/Containers.gem  3.00  0  26.00  20.0  0.0100  0.80
+mesh      Models/tent_001.gem  -28.00  0  20.00  30.0  0.0100  0.80
+mesh      Models/tent_001.gem  -34.00  0  24.00  30.0  0.0100  0.80
+mesh      Models/tent_001.gem  30.00  0  22.00  330.0  0.0100  0.80
+# --- walls, barriers and obstacles ----------------------------------------
+mesh      Models/Wall_002.gem  -37.50  0  -19.87  0.7  0.0060  0.85
+mesh      Models/Wall_005.gem  -32.50  0  -19.62  -3.4  0.0060  0.85
+mesh      Models/Wall_006.gem  -27.50  0  -20.05  3.5  0.0060  0.85
+mesh      Models/Wall_001.gem  -22.50  0  -19.61  3.9  0.0060  0.85
+mesh      Models/Wall_003.gem  -17.50  0  -19.75  3.3  0.0060  0.85
+mesh      Models/Wall_003.gem  -12.50  0  -20.10  -1.8  0.0060  0.85
+mesh      Models/Wall_003.gem  -7.50  0  -20.06  1.7  0.0060  0.85
+mesh      Models/Wall_001.gem  7.50  0  -19.98  0.0  0.0060  0.85
+mesh      Models/Wall_005.gem  12.50  0  -20.34  -0.6  0.0060  0.85
+mesh      Models/Wall_001.gem  17.50  0  -20.02  2.9  0.0060  0.85
+mesh      Models/Wall_005.gem  22.50  0  -20.20  2.6  0.0060  0.85
+mesh      Models/Wall_003.gem  27.50  0  -20.26  1.2  0.0060  0.85
+mesh      Models/Wall_003.gem  32.50  0  -19.91  1.1  0.0060  0.85
+mesh      Models/Wall_002.gem  37.50  0  -20.17  -3.5  0.0060  0.85
+mesh      Models/concrete_wall_001.gem  -10.00  0  -40.00  0.0  0.0100  0.85
+mesh      Models/concrete_wall_001.gem  10.00  0  -40.00  0.0  0.0100  0.85
+mesh      Models/concrete_wall_001.gem  0.00  0  -33.00  90.0  0.0100  0.85
+mesh      Models/concrete_wall_destroyed_002.gem  -22.00  0  -30.00  25.0  0.0100  0.85
+mesh      Models/concrete_wall_destroyed_002.gem  24.00  0  -26.00  320.0  0.0100  0.85
+mesh      Models/concrete_wall_destroyed_002.gem  28.00  0  4.00  90.0  0.0100  0.85
+mesh      Models/obstacle_002.gem  -26.00  0  -14.00  12.0  0.0100  0.75
+mesh      Models/obstacle_002.gem  26.00  0  -4.00  350.0  0.0100  0.75
+mesh      Models/obstacle_002.gem  0.00  0  8.00  200.0  0.0100  0.75
+mesh      Models/obstacle_002.gem  -16.00  0  36.00  160.0  0.0100  0.75
+mesh      Models/obstacle_002.gem  13.00  0  40.00  180.0  0.0100  0.75
+mesh      Models/barrier_006.gem  -8.00  0  -24.00  15.0  0.0100  0.75
+mesh      Models/barrier_006.gem  9.00  0  -22.00  340.0  0.0100  0.75
+mesh      Models/barrier_006.gem  19.00  0  13.00  100.0  0.0100  0.75
+mesh      Models/barrier_006.gem  -19.00  0  13.00  80.0  0.0100  0.75
+mesh      Models/barrier_006.gem  5.00  0  -10.00  0.0  0.0100  0.75
+mesh      Models/barrier_006.gem  -5.00  0  46.00  0.0  0.0100  0.75
+mesh      Models/protective_wall_003.gem  -32.00  0  -36.00  0.0  0.0100  0.60
+mesh      Models/protective_wall_003.gem  -29.90  0  -36.00  0.0  0.0100  0.60
+mesh      Models/protective_wall_003.gem  33.00  0  -34.00  0.0  0.0100  0.60
+mesh      Models/protective_wall_003.gem  35.10  0  -34.00  0.0  0.0100  0.60
+# --- emplacements --------------------------------------------------------
+mesh      Models/machine_gun_004.gem  -32.00  0  -35.00  180.0  0.0100  0.60
+mesh      Models/machine_gun_005.gem  34.00  0  -33.00  190.0  0.0100  0.60
+mesh      Models/mortar_001.gem  -26.00  0  32.00  20.0  0.0100  0.60
+mesh      Models/observation_tower_001.gem  40.00  0  32.00  315.0  0.0100  0.45
+mesh      Models/observation_tower_002.gem  -42.00  0  28.00  45.0  0.0100  0.45
+mesh      Models/building_001.gem  -16.00  0  56.00  10.0  0.0100  0.65
+mesh      Models/building_001.gem  22.00  0  58.00  350.0  0.0090  0.65
+# --- rocks and undergrowth -----------------------------------------------
+mesh      Models/rock_005.gem  -40.17  -1.5  10.94  318.7  0.0126  0.60
+mesh      Models/rock_009.gem  -3.23  -1.5  -15.60  179.0  0.0171  0.60
+mesh      Models/rock_003.gem  -8.49  -1.5  75.20  211.6  0.0142  0.60
+mesh      Models/rock_010.gem  -5.46  -1.5  54.55  8.4  0.0100  0.60
+mesh      Models/rock_010.gem  -55.78  -1.5  -60.30  329.6  0.0119  0.60
+mesh      Models/rock_010.gem  17.42  -1.5  -44.15  211.9  0.0145  0.60
+mesh      Models/rock_010.gem  -70.74  -1.5  -11.86  270.2  0.0173  0.60
+mesh      Models/rock_007.gem  25.31  -1.5  37.56  33.2  0.0103  0.60
+mesh      Models/rock_009.gem  33.85  -1.5  38.98  267.6  0.0139  0.60
+mesh      Models/rock_004.gem  -0.43  -1.5  -10.15  233.8  0.0173  0.60
+mesh      Models/rock_004.gem  -13.15  -1.5  -32.92  265.2  0.0184  0.60
+mesh      Models/rock_004.gem  6.46  -1.5  -80.86  315.0  0.0164  0.60
+mesh      Models/rock_005.gem  6.91  -1.5  -24.61  15.6  0.0183  0.60
+mesh      Models/rock_009.gem  25.22  -1.5  84.39  162.3  0.0152  0.60
+mesh      Models/rock_004.gem  -66.67  -1.5  -2.64  125.7  0.0168  0.60
+mesh      Models/rock_008.gem  -93.69  -1.5  19.61  302.4  0.0197  0.60
+mesh      Models/rock_005.gem  -36.43  -1.5  61.76  262.8  0.0136  0.60
+mesh      Models/rock_006.gem  -7.19  -1.5  -17.03  89.8  0.0141  0.60
+mesh      Models/rock_005.gem  -7.82  -1.5  -27.58  30.8  0.0151  0.60
+mesh      Models/rock_004.gem  -67.01  -1.5  2.51  319.0  0.0148  0.60
+mesh      Models/rock_008.gem  -24.90  -1.5  3.25  351.6  0.0116  0.60
+mesh      Models/rock_008.gem  1.23  -1.5  -8.90  60.7  0.0130  0.60
+mesh      Models/rock_007.gem  42.34  -1.5  0.63  259.6  0.0153  0.60
+mesh      Models/stump.gem  27.72  0  -52.61  114.7  0.0110  0.60
+mesh      Models/stump.gem  14.64  0  -12.27  297.4  0.0110  0.60
+mesh      Models/stump.gem  -15.90  0  -40.56  61.2  0.0110  0.60
+mesh      Models/stump.gem  10.53  0  72.75  354.5  0.0110  0.60
+mesh      Models/stump.gem  -20.84  0  11.54  207.9  0.0110  0.60
+mesh      Models/stump.gem  -22.73  0  2.12  124.2  0.0110  0.60
+mesh      Models/stump.gem  36.14  0  -77.36  121.1  0.0110  0.60
+mesh      Models/stump.gem  -8.33  0  22.10  107.7  0.0110  0.60
+mesh      Models/stump.gem  -30.46  0  27.00  93.1  0.0110  0.60
+mesh      Models/stump.gem  27.90  0  -67.49  183.2  0.0110  0.60
+mesh      Models/stump.gem  -42.21  0  76.15  139.9  0.0110  0.60
+mesh      Models/stump.gem  -11.13  0  -18.63  223.7  0.0110  0.60
+mesh      Models/flower4.gem  11.83  0  -11.76  240.3  0.0110  0.50
+mesh      Models/flower4.gem  -34.15  0  -57.68  93.2  0.0110  0.50
+mesh      Models/banana3.gem  -12.29  0  25.62  247.2  0.0105  0.50
+mesh      Models/flower4.gem  1.01  0  33.12  344.6  0.0110  0.50
+mesh      Models/flower1.gem  77.74  0  -3.34  358.4  0.0110  0.50
+mesh      Models/flower4.gem  14.48  0  72.19  9.4  0.0110  0.50
+mesh      Models/banana3.gem  -10.57  0  -26.32  89.7  0.0105  0.50
+mesh      Models/flower1.gem  21.64  0  2.45  34.6  0.0110  0.50
+mesh      Models/flower4.gem  42.64  0  64.87  145.5  0.0110  0.50
+mesh      Models/flower4.gem  76.42  0  27.75  178.6  0.0110  0.50
+mesh      Models/flower4.gem  10.06  0  -49.28  75.9  0.0110  0.50
+mesh      Models/flower4.gem  11.54  0  25.55  61.9  0.0110  0.50
+mesh      Models/flower1.gem  -9.59  0  29.26  194.1  0.0110  0.50
+mesh      Models/flower1.gem  0.35  0  52.18  62.6  0.0110  0.50
+mesh      Models/flower4.gem  -54.85  0  51.58  335.5  0.0110  0.50
+mesh      Models/flower1.gem  42.56  0  -25.49  140.5  0.0110  0.50
+mesh      Models/banana3.gem  -74.46  0  -54.43  71.9  0.0105  0.50
+mesh      Models/banana3.gem  -5.96  0  40.70  168.7  0.0105  0.50
+mesh      Models/banana3.gem  -43.14  0  49.60  67.0  0.0105  0.50
+mesh      Models/flower1.gem  -3.22  0  -47.53  193.4  0.0110  0.50
+mesh      Models/flower1.gem  16.14  0  -64.41  133.6  0.0110  0.50
+mesh      Models/banana3.gem  12.28  0  -2.65  329.5  0.0105  0.50
+mesh      Models/flower4.gem  -9.53  0  63.22  109.2  0.0110  0.50
+mesh      Models/banana3.gem  -18.62  0  72.97  354.7  0.0105  0.50
+mesh      Models/flower4.gem  1.42  0  -26.45  81.7  0.0110  0.50
+mesh      Models/flower1.gem  55.78  0  -21.28  127.9  0.0110  0.50
+mesh      Models/flower4.gem  -77.09  0  53.65  46.7  0.0110  0.50
 
-# soldiers, spread around the clearing and facing the player start
-character Models/Soldier1.gem    2 0  -6   170   0.011
-character Models/Soldier2.gem   -4 0  -2   150   0.011
-character Models/Soldier1.gem   -9 0   6   200   0.011
-character Models/Soldier3.gem   12 0   9  -215   0.011
-character Models/Soldier2.gem    6 0  16   180   0.011
-
-# --- trees ---------------------------------------------------------------
-
-# oak.gem
-mesh Models/oak.gem             -5.17  0.00   10.34  234.3  0.0132 0.30
-mesh Models/oak.gem            -14.83  0.00   -3.40   20.9  0.0145 0.30
-mesh Models/oak.gem             15.92  0.00    3.82   25.1  0.0133 0.30
-mesh Models/oak.gem            -20.51  0.00   10.53   44.6  0.0137 0.30
-mesh Models/oak.gem            -17.48  0.00  -18.03  207.8  0.0142 0.30
-mesh Models/oak.gem              9.68  0.00   -1.46  309.0  0.0139 0.30
-mesh Models/oak.gem              6.78  0.00    8.66  111.1  0.0154 0.30
-mesh Models/oak.gem              7.96  0.00   17.13  230.0  0.0141 0.30
-mesh Models/oak.gem             -9.62  0.00   -2.98   21.5  0.0136 0.30
-
-# pine1.gem
-mesh Models/pine1.gem           -7.25  0.00  -15.51  113.1  0.0148 0.30
-mesh Models/pine1.gem          -14.06  0.00    4.26  286.0  0.0151 0.30
-mesh Models/pine1.gem            0.74  0.00   19.90  189.1  0.0156 0.30
-mesh Models/pine1.gem           11.16  0.00   -1.40  150.5  0.0153 0.30
-mesh Models/pine1.gem           10.57  0.00   14.93   14.1  0.0150 0.30
-mesh Models/pine1.gem            1.82  0.00  -19.80  315.2  0.0139 0.30
-mesh Models/pine1.gem           -6.84  0.00  -19.11  208.8  0.0144 0.30
-mesh Models/pine1.gem           14.44  0.00  -22.76  170.7  0.0150 0.30
-mesh Models/pine1.gem           20.73  0.00    8.31  233.0  0.0160 0.30
-
-# birch.gem
-mesh Models/birch.gem            6.36  0.00  -13.09  138.9  0.0150 0.30
-mesh Models/birch.gem           17.21  0.00    2.46   60.5  0.0134 0.30
-mesh Models/birch.gem           20.78  0.00    8.07   46.6  0.0137 0.30
-mesh Models/birch.gem          -18.54  0.00   15.15   29.0  0.0143 0.30
-mesh Models/birch.gem          -22.98  0.00   -7.38  294.9  0.0156 0.30
-mesh Models/birch.gem           -2.96  0.00   16.38  129.2  0.0157 0.30
-mesh Models/birch.gem           11.98  0.00   -3.26   63.4  0.0137 0.30
-mesh Models/birch.gem            1.86  0.00   17.66  212.1  0.0138 0.30
-
-# bamboo.gem
-mesh Models/bamboo.gem           8.77  0.00    0.23  132.9  0.0194 0.40
-mesh Models/bamboo.gem          10.73  0.00   -3.26  185.6  0.0197 0.40
-mesh Models/bamboo.gem           9.70  0.00   -7.09  314.8  0.0208 0.40
-mesh Models/bamboo.gem          -6.70  0.00    5.38   37.3  0.0198 0.40
-mesh Models/bamboo.gem           6.65  0.00    4.92    9.2  0.0212 0.40
-mesh Models/bamboo.gem          -0.12  0.00    8.13  131.1  0.0167 0.40
-mesh Models/bamboo.gem           8.12  0.00  -11.33  167.8  0.0189 0.40
-mesh Models/bamboo.gem          13.42  0.00    1.96  190.2  0.0169 0.40
-mesh Models/bamboo.gem         -13.59  0.00   -2.43  310.8  0.0202 0.40
-mesh Models/bamboo.gem          -0.58  0.00    8.28   60.1  0.0206 0.40
-
-# curlypalm.gem
-mesh Models/curlypalm.gem      -20.69  0.00   -4.30  118.7  0.0193 0.45
-mesh Models/curlypalm.gem        8.97  0.00  -22.05  306.9  0.0228 0.45
-mesh Models/curlypalm.gem        8.58  0.00  -18.75   81.6  0.0211 0.45
-mesh Models/curlypalm.gem       -7.00  0.00    8.96   10.1  0.0197 0.45
-mesh Models/curlypalm.gem       -1.15  0.00   19.97  344.3  0.0207 0.45
-
-# banana1.gem
-mesh Models/banana1.gem         18.31  0.00   -7.65  343.8  0.0182 0.50
-mesh Models/banana1.gem          1.84  0.00    9.78   70.8  0.0172 0.50
-mesh Models/banana1.gem        -13.30  0.00  -13.15  302.6  0.0189 0.50
-mesh Models/banana1.gem         -9.96  0.00  -14.26   30.5  0.0200 0.50
-mesh Models/banana1.gem         14.48  0.00   -9.22  270.1  0.0189 0.50
-mesh Models/banana1.gem          7.49  0.00   15.55  119.7  0.0208 0.50
-
-# juniper.gem
-mesh Models/juniper.gem         15.30  0.00   -2.75  144.5  0.0148 0.30
-mesh Models/juniper.gem         -1.95  0.00  -12.23   45.7  0.0125 0.30
-mesh Models/juniper.gem         17.60  0.00  -11.98   52.6  0.0145 0.30
-mesh Models/juniper.gem         19.05  0.00   -2.37  126.1  0.0136 0.30
-mesh Models/juniper.gem          6.94  0.00    7.48  349.5  0.0139 0.30
-
-# --- stumps and undergrowth ----------------------------------------------
-# Models/stump.gem
-mesh Models/stump.gem           -4.00  0.00    6.00  189.6  0.0236 1.00
-mesh Models/stump.gem            6.50  0.00   -3.50  156.2  0.0232 1.00
-mesh Models/stump.gem           -7.50  0.00   -2.00  297.4  0.0193 1.00
-mesh Models/stump.gem            2.50  0.00    8.50   90.7  0.0198 1.00
-mesh Models/stump.gem           -2.00  0.00   -6.00   86.6  0.0215 1.00
-#
-mesh Models/flower1.gem         -3.00  0.00    2.00   93.4  0.0242 0.60
-mesh Models/flower4.gem          3.50  0.00    3.00   47.2  0.0291 0.60
-mesh Models/banana2.gem         -6.00  0.00    3.00  127.4  0.0246 0.60
+# --- soldiers ------------------------------------------------------------
+character Models/Soldier1.gem  -13.00  0  -2.00  170.0  0.0110
+character Models/Soldier2.gem  11.00  0  2.00  190.0  0.0110
+character Models/Soldier3.gem  -26.00  0  15.00  160.0  0.0110
+character Models/Soldier1.gem  24.00  0  19.00  200.0  0.0110
+character Models/Soldier2.gem  0.00  0  32.00  180.0  0.0110
+character Models/Soldier3.gem  -34.00  0  -22.00  150.0  0.0110
+character Models/Soldier1.gem  29.00  0  -26.00  210.0  0.0110
+character Models/Soldier2.gem  17.00  0  42.00  175.0  0.0110

@@ -16,6 +16,7 @@
 // edited without recompiling, and so that a level designer does not need to
 // touch C++ at all. One command per line, '#' starts a comment:
 //
+//   terrain   <halfSize> <amplitude> <seed> <albedoTexture> <normalTexture>
 //   floor     <halfSize> <albedoTexture> <normalTexture>
 //   mesh      <modelFile> <x> <y> <z> <yawDegrees> <scale> [collisionScale]
 //   character <modelFile> <x> <y> <z> <yawDegrees> <scale>
@@ -46,10 +47,14 @@ struct LevelCharacter
 
 struct LevelDefinition
 {
-	// floor
+	// ground
 	float floorHalfSize = 30.0f;
 	std::string floorAlbedo;
 	std::string floorNormal;
+
+	// height field: half the map is floorHalfSize, hills go up to +/- amplitude
+	float terrainAmplitude = 0.0f;		// 0 keeps the ground flat
+	unsigned int terrainSeed = 7;
 
 	// lighting
 	Vec3 lightDirection = Vec3(0.35f, 0.85f, 0.45f);
@@ -93,7 +98,12 @@ inline bool loadLevelFile(const std::string& filename, LevelDefinition& level)
 		if (!(stream >> command))
 			continue;		// blank line
 
-		if (command == "floor")
+		if (command == "terrain")
+		{
+			stream >> level.floorHalfSize >> level.terrainAmplitude >> level.terrainSeed
+				>> level.floorAlbedo >> level.floorNormal;
+		}
+		else if (command == "floor")
 		{
 			stream >> level.floorHalfSize >> level.floorAlbedo >> level.floorNormal;
 		}
