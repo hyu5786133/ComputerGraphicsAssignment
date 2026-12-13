@@ -47,7 +47,7 @@ inline const char* propAlbedoFor(const std::string& modelFile)
 
 		// timber: the shed and the observation towers
 		{ "Models/building_", "Models/Textures/Wood_02-512x512.png" },
-		{ "Models/observation_tower_", "Models/Textures/Wood_25-512x512.png" },
+		{ "Models/observation_tower_", "Models/Textures/picture_1_ALB.png" },
 	};
 
 	for (const PropTexture& entry : table)

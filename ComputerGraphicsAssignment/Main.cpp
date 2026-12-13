@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <iostream>
 #include <Windows.h>
 #include <string>
@@ -34,19 +35,36 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 	int frameCount = 0;
 	float framesPerSecond = 0.0f;
 
+	bool paused = false;
+
 	while (true)
 	{
 		// Clear, draw the primitives, present (slide 91)
 		core.beginFrame();
 		win.processMessages();
-		if (win.keys[VK_ESCAPE] == true)
+
+		// Escape pauses and resumes; from the pause menu Q leaves the game
+		if (win.keyDown[VK_ESCAPE] == true)
+		{
+			paused = !paused;
+		}
+
+		if (paused && win.keyDown['Q'] == true)
 		{
 			break;
 		}
 
-		const float dt = timer.dt();
+		// A frame spent in the menu must not turn into one huge step when the
+		// game resumes, so the timestep is clamped
+		const float dt = std::min(timer.dt(), 0.1f);
 
-		scene.update(dt, win);
+		scene.setPaused(paused);
+
+		if (!paused)
+		{
+			scene.update(dt, win);
+		}
+
 		scene.draw(&core);
 
 		// One key press must survive until the game has seen it

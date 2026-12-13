@@ -9,7 +9,7 @@ player    0 0 -52 0
 
 # --- mountains closing the map in ----------------------------------------
 mesh      Models/mountain_004.gem  -2.75  0  127.12  213.2  0.0206  0.30
-mesh      Models/mountain_001.gem  45.74  -10  132.21  123.9  0.0181  0.30
+mesh      Models/mountain_001.gem  45.74  -15  132.21  123.9  0.0181  0.30
 mesh      Models/mountain_001.gem  88.44  -10  83.57  358.6  0.0248  0.30
 mesh      Models/mountain_002.gem  137.10  -10  52.90  126.4  0.0212  0.30
 mesh      Models/mountain_002.gem  157.75  -15  -12.14  4.1  0.0242  0.30
@@ -20,7 +20,8 @@ mesh      Models/mountain_001.gem  0.30  -10  -126.91  334.6  0.0161  0.30
 mesh      Models/mountain_004.gem  -48.98  0  -118.44  318.1  0.0251  0.30
 mesh      Models/mountain_002.gem  -100.54  -10  -102.05  49.1  0.0251  0.30
 mesh      Models/mountain_003.gem  -135.74  0  -48.56  165.7  0.0227  0.30
-mesh      Models/mountain_004.gem  -125.58  0  3.98  187.9  0.0222  0.30
+mesh      Models/mountain_004.gem  -125.58  0  5.98  187.9  0.0222  0.30
+mesh      Models/mountain_004.gem  -134.98  -5  -8.00  126.0  0.0222  0.30
 mesh      Models/mountain_003.gem  -124.70  0  57.23  222.9  0.0234  0.30
 mesh      Models/mountain_001.gem  -102.06  -10  99.40  321.0  0.0171  0.30
 mesh      Models/mountain_002.gem  -55.26  -10  127.60  261.8  0.0206  0.30

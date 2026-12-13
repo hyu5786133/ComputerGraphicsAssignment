@@ -78,6 +78,10 @@ public:
 
 	void draw(Core* core);
 
+	// A paused frame is still drawn, but the world stops updating and the
+	// pause panel is added to the HUD
+	void setPaused(bool paused) { pausedNow = paused; }
+
 	// For the window title
 	float playerHealth() const { return health; }
 	int aliveEnemies() const { return livingEnemies; }
@@ -188,6 +192,7 @@ private:
 	Shader* overlayVertexShader = nullptr;
 	Shader* overlayPixelShader = nullptr;
 	float damageFlash = 0.0f;
+	bool pausedNow = false;
 	float hitFlash = 0.0f;		// crosshair hit marker
 
 	// --- player -----------------------------------------------------------

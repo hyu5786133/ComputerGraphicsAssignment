@@ -1340,6 +1340,32 @@ void Scene::drawOverlay(Core* core)
 			pixelSize, downText, Vec4(1.0f, 0.2f, 0.15f, 1.0f));
 	}
 
+	// --- pause menu -----------------------------------------------------------
+	if (pausedNow)
+	{
+		// dim everything, then a panel and two lines of text
+		overlay.addRect(0.0f, 0.0f, width, height, Vec4(0.02f, 0.03f, 0.05f, 0.62f));
+
+		const float panelWidth = 460.0f;
+		const float panelHeight = 190.0f;
+		const float panelX = (width - panelWidth) * 0.5f;
+		const float panelY = (height - panelHeight) * 0.5f;
+
+		overlay.addRect(panelX, panelY, panelWidth, panelHeight, Vec4(0.08f, 0.10f, 0.13f, 0.92f));
+		overlay.addRect(panelX, panelY, panelWidth, 3.0f, Vec4(0.20f, 1.00f, 0.30f, 1.0f));
+
+		const std::string title = "PAUSED";
+		overlay.addText((width - overlay.textWidth(title, 6.0f)) * 0.5f, panelY + 34.0f, 6.0f, title,
+			Vec4(1.0f, 1.0f, 1.0f, 1.0f));
+
+		const std::string resume = "ESC  RESUME";
+		const std::string quit = "Q  QUIT";
+		overlay.addText((width - overlay.textWidth(resume, 3.0f)) * 0.5f, panelY + 100.0f, 3.0f, resume,
+			Vec4(0.20f, 1.00f, 0.30f, 1.0f));
+		overlay.addText((width - overlay.textWidth(quit, 3.0f)) * 0.5f, panelY + 140.0f, 3.0f, quit,
+			Vec4(0.95f, 0.65f, 0.25f, 1.0f));
+	}
+
 	psos.bind(core, "Overlay");
 	overlay.draw(core);
 }
