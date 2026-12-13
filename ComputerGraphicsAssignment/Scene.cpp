@@ -5,6 +5,7 @@
 #include <map>
 
 #include "GEMLoader.h"
+#include "PropMaterials.h"
 
 
 // How deep each constant buffer ring is: the most meshes drawn with one shader
@@ -758,7 +759,18 @@ bool Scene::loadModelGroup(Core* core, const std::string& filename,
 			modelMax = Vec3(std::max(modelMax.x, v.pos.x), std::max(modelMax.y, v.pos.y), std::max(modelMax.z, v.pos.z));
 		}
 
-		group->materials.push_back(loadMaterial(core, textureManager, gemMeshes[i].material, &flatNormalMap, &defaultAlbedo));
+		MeshMaterial material = loadMaterial(core, textureManager, gemMeshes[i].material, &flatNormalMap, &defaultAlbedo);
+
+		// The military props were modelled against a blank atlas and would draw
+		// as grey clay, so their material is swapped for a tiling surface texture.
+		// There is no matching normal map for those, so the flat one is used.
+		if (const char* propAlbedo = propAlbedoFor(filename))
+		{
+			material.albedo = loadTexture(core, textureManager, propAlbedo, &defaultAlbedo);
+			material.normalMap = &flatNormalMap;
+		}
+
+		group->materials.push_back(material);
 	}
 
 	modelHeight = modelMax.y - modelMin.y;

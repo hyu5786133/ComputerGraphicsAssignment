@@ -59,9 +59,6 @@
     <ClInclude Include="GEMLoader.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="InstanceBuffer.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="Level.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -110,6 +107,9 @@
     <ClInclude Include="Window.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="PropMaterials.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <Text Include="VertexShader.txt">
@@ -130,5 +130,13 @@
     <Text Include="SkyShader.txt">
       <Filter>Shader Files</Filter>
     </Text>
+    <Text Include="OverlayShader.txt">
+      <Filter>Shader Files</Filter>
+    </Text>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Level.txt">
+      <Filter>Shader Files</Filter>
+    </None>
   </ItemGroup>
 </Project>

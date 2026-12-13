@@ -4,7 +4,7 @@
 # character <model> <x> <y> <z> <yaw> <scale>
 
 terrain   110 2.4 7 Models/Textures/Grass_12-512x512.png -
-light     0.32 0.82 0.47   1.0 0.95 0.85   1.05  0.28
+light     0.45 0.62 0.55   1.0 0.95 0.85   0.95  0.33
 player    0 0 -52 0
 
 # --- mountains closing the map in ----------------------------------------
@@ -22,7 +22,7 @@ mesh      Models/mountain_002.gem  -100.54  -10  -102.05  49.1  0.0251  0.30
 mesh      Models/mountain_003.gem  -135.74  0  -48.56  165.7  0.0227  0.30
 mesh      Models/mountain_004.gem  -125.58  0  3.98  187.9  0.0222  0.30
 mesh      Models/mountain_003.gem  -124.70  0  57.23  222.9  0.0234  0.30
-mesh      Models/mountain_001.gem  -102.06  0  99.40  321.0  0.0171  0.30
+mesh      Models/mountain_001.gem  -102.06  -10  99.40  321.0  0.0171  0.30
 mesh      Models/mountain_002.gem  -55.26  -10  127.60  261.8  0.0206  0.30
 
 # --- forest, thick at the edges and in clumps ------------------------------
@@ -216,7 +216,7 @@ mesh      Models/protective_wall_003.gem  35.10  0  -34.00  0.0  0.0100  0.60
 mesh      Models/machine_gun_004.gem  -32.00  0  -35.00  180.0  0.0100  0.60
 mesh      Models/machine_gun_005.gem  34.00  0  -33.00  190.0  0.0100  0.60
 mesh      Models/mortar_001.gem  -26.00  0  32.00  20.0  0.0100  0.60
-mesh      Models/observation_tower_001.gem  40.00  0  32.00  315.0  0.0100  0.45
+mesh      Models/observation_tower_002.gem  40.00  0  32.00  315.0  0.0100  0.45
 mesh      Models/observation_tower_002.gem  -42.00  0  28.00  45.0  0.0100  0.45
 mesh      Models/building_001.gem  -16.00  0  56.00  10.0  0.0100  0.65
 mesh      Models/building_001.gem  22.00  0  58.00  350.0  0.0090  0.65
