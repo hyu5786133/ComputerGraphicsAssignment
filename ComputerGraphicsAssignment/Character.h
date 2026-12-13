@@ -2,6 +2,7 @@
 
 #include <Windows.h>
 
+#include <algorithm>
 #include <map>
 #include <string>
 #include <vector>
@@ -119,7 +120,8 @@ public:
 
 		if (alive == false)
 		{
-			// stay in the death pose
+			// hold the death pose and keep tipping over (see world())
+			deathTime += dt;
 			controller.setFloat("speed", 0.0f);
 			controller.update(dt);
 			return 0.0f;
@@ -201,8 +203,23 @@ public:
 		// model->groundOffset puts the feet of the animated pose on the floor
 		const float lift = (model != nullptr) ? model->groundOffset * modelScale : 0.0f;
 
-		return Matrix::Translation(position + Vec3(0.0f, lift, 0.0f))
+		// The shipped death clips stagger but never actually fall over, so a dead
+		// character is tipped forwards about its feet over about a second
+		float fall = 0.0f;
+
+		if (!alive && deathTime > 0.0f)
+		{
+			const float t = std::min(1.0f, deathTime / FALL_DURATION);
+			const float smooth = t * t * (3.0f - 2.1f * t);		// smoothstep
+			fall = smooth * PI * 0.5f;
+		}
+
+		// the lift is applied before the rotations, so the tip happens about the
+		// feet rather than about the hips
+		return Matrix::Translation(position)
 			* Matrix::RotationY(yaw)
+			* Matrix::RotationX(fall)
+			* Matrix::Translation(Vec3(0.0f, lift, 0.0f))
 			* Matrix::Scaling(modelScale);
 	}
 
@@ -249,6 +266,12 @@ public:
 	// the clip name picked from the model's own animation list
 	std::string deathState;
 
+	// The shipped death clips stagger but never actually fall over, so the body
+	// is tipped backwards here instead (seconds since death, and the angle that
+	// follows from it)
+	float deathTime = 0.0f;
+	static constexpr float FALL_DURATION = 1.1f;
+
 private:
 	void buildController()
 	{
@@ -257,9 +280,15 @@ private:
 
 		controller.init(&model->animation);
 
-		const std::string idle = findWorkingClip(*model, { "idle", "Idle", "idle (2)" });
+		// The soldiers that carry a rifle also have aiming variants of the idle and
+		// run clips. Those are preferred, so the enemy holds the weapon up instead
+		// of letting it hang at the hip; a model without them falls back to the
+		// plain clips.
+		const std::string idle = findWorkingClip(*model,
+			{ "rifle aiming idle", "idle aiming", "idle", "Idle", "idle (2)" });
 		const std::string walk = findWorkingClip(*model, { "walking", "walk forward", "walk", "Walk" });
-		const std::string run = findWorkingClip(*model, { "running", "run forward", "Run", "sprint forward" });
+		const std::string run = findWorkingClip(*model,
+			{ "rifle run", "running", "run forward", "Run", "sprint forward" });
 		const std::string attack = findWorkingClip(*model, { "firing rifle", "attack", "Attack", "08 fire" });
 		deathState = findWorkingClip(*model, { "death from the front", "death from the front headshot",
 			"death", "Death", "death from the back" });

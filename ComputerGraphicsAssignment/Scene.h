@@ -168,12 +168,12 @@ private:
 	// The grip tweak, in the weapon model's hand space. The weapon model is in
 	// centimetre-ish units, so the translation is in those units. Adjustable with
 	// the arrow keys at run time to line the gun up with the hand.
-	Vec3 gripTranslation = Vec3(0.0f, 0.0f, 0.0f);
+	Vec3 gripTranslation = Vec3(10.0f, 20.0f, 3.0f);
 	Vec3 gripTranslationDefault = Vec3(0.0f, 0.0f, 0.0f);	// measured from the model
-	float gripYawDegrees = 90.0f;
+	float gripYawDegrees = 290.0f;
 	float gripPitchDegrees = 0.0f;
 	float gripRollDegrees = 90.0f;
-	float gripScale = 1.0f;
+	float gripScale = 2.15f;
 
 	// --- first person weapon ------------------------------------------------
 	Weapon weapon;
