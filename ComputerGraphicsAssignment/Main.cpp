@@ -54,6 +54,12 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 			break;
 		}
 
+		// F1 cycles shadows / shadows + ambient occlusion, for the measurements
+		if (win.keyDown[VK_F1] == true)
+		{
+			scene.cycleShadowMode();
+		}
+
 		// A frame spent in the menu must not turn into one huge step when the
 		// game resumes, so the timestep is clamped
 		const float dt = std::min(timer.dt(), 0.1f);
@@ -87,6 +93,7 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 			+ " | enemies " + std::to_string(scene.aliveEnemies()) + "/" + std::to_string(scene.characterCount())
 			+ " | ammo " + std::to_string(scene.ammoInMagazine()) + "/" + std::to_string(scene.ammoInReserve())
 			+ (scene.weaponReloading() ? " RELOADING" : "")
+			+ " | " + scene.shadowModeName()
 			+ " | " + std::to_string((int)framesPerSecond) + " fps"
 			+ " | " + scene.gripDebugString()
 			+ " | pos " + std::to_string((int)scene.playerPosition().x)

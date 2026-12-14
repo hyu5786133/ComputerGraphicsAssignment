@@ -1133,6 +1133,9 @@ void Scene::updateLighting(Core* core, Shader* pixelShader)
 	if (pixelShader == meshPixelShader)
 	{
 		pixelShader->update("lightingBuffer", "lightViewProjection", &lightViewProjection);
+
+		const Vec4 shadowParams((shadowMode >= 1) ? 1.0f : 0.0f, (shadowMode >= 2) ? 1.0f : 0.0f, 0.0f, 0.0f);
+		pixelShader->update("lightingBuffer", "shadowParams", &shadowParams);
 	}
 
 	pixelShader->apply(core);
@@ -1497,8 +1500,11 @@ void Scene::drawOverlay(Core* core)
 void Scene::draw(Core* core)
 {
 	// depth from the light first, then the camera view that reads it
-	updateShadowMatrix();
-	drawShadowMap(core);
+	if (shadowMode >= 1)
+	{
+		updateShadowMatrix();
+		drawShadowMap(core);
+	}
 
 	core->beginRenderPass();
 

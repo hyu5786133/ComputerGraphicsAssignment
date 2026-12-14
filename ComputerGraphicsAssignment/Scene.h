@@ -82,6 +82,14 @@ public:
 	// pause panel is added to the HUD
 	void setPaused(bool paused) { pausedNow = paused; }
 
+	void cycleShadowMode() { shadowMode = (shadowMode + 1) % 3; }
+
+	// For the window title while the performance numbers are being taken
+	const char* shadowModeName() const
+	{
+		return (shadowMode == 0) ? "shadows off" : (shadowMode == 1) ? "shadows" : "shadows+AO";
+	}
+
 	// For the window title
 	float playerHealth() const { return health; }
 	int aliveEnemies() const { return livingEnemies; }
@@ -196,6 +204,10 @@ private:
 	Shader* overlayVertexShader = nullptr;
 	Shader* overlayPixelShader = nullptr;
 	float damageFlash = 0.0f;
+
+	// 0 = no shadows, 1 = shadows, 2 = shadows + ambient occlusion. F1 cycles it,
+	// which is how the three configurations are measured on one frozen frame.
+	int shadowMode = 2;
 	bool pausedNow = false;
 	float hitFlash = 0.0f;		// crosshair hit marker
 
